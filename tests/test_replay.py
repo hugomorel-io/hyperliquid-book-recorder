@@ -149,13 +149,19 @@ def test_corrupted_diff_in_a_recording_is_reported_with_both_books(tmp_path: Pat
 
 
 def test_a_single_changed_size_changes_the_digest_of_book_states(tmp_path: Path) -> None:
-    write_recording(tmp_path / "original", session(THIN_BOOK))
-    write_recording(tmp_path / "corrupted", session(THIN_BOOK_WITH_A_CORRUPTED_DIFF))
-
-    assert (
-        replay(tmp_path / "original").book_states_sha256
-        != replay(tmp_path / "corrupted").book_states_sha256
+    messages_before_the_next_reference = THIN_BOOK_FIRST_DIFF + 2
+    write_recording(tmp_path / "original", session(THIN_BOOK[:messages_before_the_next_reference]))
+    write_recording(
+        tmp_path / "corrupted",
+        session(THIN_BOOK_WITH_A_CORRUPTED_DIFF[:messages_before_the_next_reference]),
     )
+
+    original_result = replay(tmp_path / "original")
+    corrupted_result = replay(tmp_path / "corrupted")
+
+    assert original_result.book_state_count == corrupted_result.book_state_count == 3
+    assert original_result.counts == corrupted_result.counts
+    assert original_result.book_states_sha256 != corrupted_result.book_states_sha256
 
 
 def test_directory_without_recording_files_fails_loudly(tmp_path: Path) -> None:
