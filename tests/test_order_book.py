@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import msgspec
 import pytest
+from book_builders import BOOK_TIME_MS, COIN, PriceAndSize, level, order_book
 from captured_messages import load_decoded_messages
 from hypothesis import given
 from hypothesis import strategies as st
@@ -32,33 +33,13 @@ from hyperliquid_book_recorder.order_book import (
     book_from_snapshot,
 )
 
-COIN = Coin("TEST")
-BOOK_TIME_MS = ExchangeTimeMilliseconds(1_000)
 DIFF_TIME_MS = ExchangeTimeMilliseconds(1_500)
 MAXIMUM_GENERATED_LEVELS = 20
-
-type PriceAndSize = tuple[str, str]
-
-
-def level(price_and_size: PriceAndSize) -> Level:
-    price, size = price_and_size
-    return Level(Price(Decimal(price)), Size(Decimal(size)))
 
 
 def level_update(price_and_size: PriceAndSize) -> LevelUpdate:
     price, size = price_and_size
     return LevelUpdate(Price(Decimal(price)), Size(Decimal(size)))
-
-
-def order_book(
-    bids: tuple[PriceAndSize, ...] = (), asks: tuple[PriceAndSize, ...] = ()
-) -> OrderBook:
-    return OrderBook(
-        coin=COIN,
-        exchange_time_ms=BOOK_TIME_MS,
-        bids=tuple(level(bid) for bid in bids),
-        asks=tuple(level(ask) for ask in asks),
-    )
 
 
 def book_diff(
