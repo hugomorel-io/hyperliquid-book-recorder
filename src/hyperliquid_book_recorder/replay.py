@@ -42,6 +42,8 @@ class _BookStatesDigest:
         self.book_state_count = 0
 
     def add_new_states(self, books: Mapping[Coin, OrderBook]) -> None:
+        # Books are immutable: a book that changed is a new object, so identity tells whether
+        # this record produced a new state without comparing forty levels after every record.
         for coin, book in books.items():
             if self._latest_books.get(coin) is not book:
                 self._sha256.update(msgspec.json.encode(book))
