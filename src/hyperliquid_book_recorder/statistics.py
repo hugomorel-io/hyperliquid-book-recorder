@@ -36,7 +36,7 @@ class DurationSummary:
 
 
 @dataclass(frozen=True, slots=True)
-class FeedStatisticsSummary:
+class FeedCounts:
     connections_opened: int
     reconnects: int
     messages_by_channel: Mapping[Channel, int]
@@ -46,7 +46,6 @@ class FeedStatisticsSummary:
     references_by_outcome: Mapping[ReferenceOutcome, int]
     invariant_violations: Mapping[InvariantViolation, int]
     books_invalidated: int
-    exchange_to_local_delay: DurationSummary | None
 
     @property
     def messages(self) -> int:
@@ -128,8 +127,8 @@ class FeedStatistics:
     def exchange_to_local_delay_measured(self, delay_ns: int) -> None:
         self._exchange_to_local_delays.add(delay_ns)
 
-    def summary(self) -> FeedStatisticsSummary:
-        return FeedStatisticsSummary(
+    def counts(self) -> FeedCounts:
+        return FeedCounts(
             connections_opened=self._connections_opened,
             reconnects=max(self._connections_opened - 1, 0),
             messages_by_channel=dict(self._messages_by_channel),
@@ -139,11 +138,13 @@ class FeedStatistics:
             references_by_outcome=dict(self._references_by_outcome),
             invariant_violations=dict(self._invariant_violations),
             books_invalidated=self._books_invalidated,
-            exchange_to_local_delay=self._exchange_to_local_delays.summary(),
         )
 
+    def exchange_to_local_delay(self) -> DurationSummary | None:
+        return self._exchange_to_local_delays.summary()
 
-def format_status(feed: FeedStatisticsSummary) -> str:
+
+def format_status(feed: FeedCounts) -> str:
     return (
         f"messages {feed.messages}, reconnects {feed.reconnects}, matches {feed.matches}, "
         f"mismatches {feed.mismatches}, not compared {feed.uncompared_references}, "
@@ -151,7 +152,11 @@ def format_status(feed: FeedStatisticsSummary) -> str:
     )
 
 
-def format_report(feed: FeedStatisticsSummary, processing_time: DurationSummary | None) -> str:
+def format_report(
+    feed: FeedCounts,
+    exchange_to_local_delay: DurationSummary | None,
+    processing_time: DurationSummary | None,
+) -> str:
     lines = [
         _count_line("connections opened", feed.connections_opened),
         _count_line("reconnects", feed.reconnects),
@@ -168,13 +173,14 @@ def format_report(feed: FeedStatisticsSummary, processing_time: DurationSummary 
             for handling in DiffHandling
         ),
         "reference snapshots (l2Book)",
+        _count_line("  matches", feed.matches),
+        _count_line("  mismatches", feed.mismatches),
+        _count_line("  not compared", feed.uncompared_references),
+        "reference snapshots by outcome",
         *(
             _count_line(f"  {outcome}", feed.references_by_outcome.get(outcome, 0))
             for outcome in ReferenceOutcome
         ),
-        _count_line("  matches", feed.matches),
-        _count_line("  mismatches", feed.mismatches),
-        _count_line("  not compared", feed.uncompared_references),
         "book invariant violations",
         *(
             _count_line(f"  {violation}", feed.invariant_violations.get(violation, 0))
@@ -182,7 +188,7 @@ def format_report(feed: FeedStatisticsSummary, processing_time: DurationSummary 
         ),
         _count_line("books invalidated", feed.books_invalidated),
         "exchange-to-local delay of applied l2 diffs (depends on clock synchronisation)",
-        _duration_line(feed.exchange_to_local_delay, NANOSECONDS_PER_MILLISECOND, "ms"),
+        _duration_line(exchange_to_local_delay, NANOSECONDS_PER_MILLISECOND, "ms"),
         "processing time per record (monotonic clock, machine dependent)",
         _duration_line(processing_time, NANOSECONDS_PER_MICROSECOND, "us"),
     ]

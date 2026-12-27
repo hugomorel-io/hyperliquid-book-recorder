@@ -50,7 +50,7 @@ def test_summary_counts_what_was_reported() -> None:
     statistics.book_invalidated()
     statistics.exchange_to_local_delay_measured(250_000_000)
 
-    summary = statistics.summary()
+    summary = statistics.counts()
 
     assert summary.connections_opened == 3
     assert summary.reconnects == 2
@@ -64,13 +64,13 @@ def test_summary_counts_what_was_reported() -> None:
     }
     assert summary.invariant_violations == {InvariantViolation.CROSSED: 2}
     assert summary.books_invalidated == 1
-    assert summary.exchange_to_local_delay == DurationSummary(
+    assert statistics.exchange_to_local_delay() == DurationSummary(
         sample_count=1, p50_ns=250_000_000, p99_ns=250_000_000, maximum_ns=250_000_000
     )
 
 
 def test_recorder_that_never_connected_has_no_reconnects() -> None:
-    assert FeedStatistics().summary().reconnects == 0
+    assert FeedStatistics().counts().reconnects == 0
 
 
 def test_report_never_counts_an_uncompared_reference_as_a_match() -> None:
@@ -86,7 +86,9 @@ def test_report_never_counts_an_uncompared_reference_as_a_match() -> None:
         for _ in range(count):
             statistics.reference_checked(outcome)
 
-    report_lines = [line.split() for line in format_report(statistics.summary(), None).splitlines()]
+    report_lines = [
+        line.split() for line in format_report(statistics.counts(), None, None).splitlines()
+    ]
 
     assert ["matches", "8"] in report_lines
     assert ["mismatches", "2"] in report_lines
@@ -105,7 +107,7 @@ def test_status_line_keeps_uncompared_references_apart_from_matches() -> None:
     statistics.reference_checked(ReferenceOutcome.NOT_COMPARABLE_NO_MAINTAINED_BOOK)
     statistics.book_invalidated()
 
-    assert format_status(statistics.summary()) == (
+    assert format_status(statistics.counts()) == (
         "messages 3, reconnects 1, matches 1, mismatches 1, not compared 1, books invalidated 1"
     )
 
@@ -117,7 +119,9 @@ def test_report_states_that_delay_depends_on_clock_synchronisation() -> None:
         sample_count=4, p50_ns=21_500, p99_ns=90_000, maximum_ns=95_000
     )
 
-    report = format_report(statistics.summary(), processing_time)
+    report = format_report(
+        statistics.counts(), statistics.exchange_to_local_delay(), processing_time
+    )
 
     assert "depends on clock synchronisation" in report
     assert "samples 1, p50 388.0 ms, p99 388.0 ms, max 388.0 ms" in report

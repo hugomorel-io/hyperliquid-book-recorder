@@ -35,8 +35,9 @@ from hyperliquid_book_recorder.statistics import (
     DiffHandling,
     DurationSamples,
     DurationSummary,
+    FeedCounts,
     FeedStatistics,
-    FeedStatisticsSummary,
+    format_report,
 )
 from hyperliquid_book_recorder.verification import (
     InvariantViolation,
@@ -91,8 +92,11 @@ class BookPipeline:
         self._tracked_coins: dict[Coin, _TrackedCoin] = {}
         self._statistics = FeedStatistics()
 
-    def statistics_summary(self) -> FeedStatisticsSummary:
-        return self._statistics.summary()
+    def counts(self) -> FeedCounts:
+        return self._statistics.counts()
+
+    def exchange_to_local_delay(self) -> DurationSummary | None:
+        return self._statistics.exchange_to_local_delay()
 
     @property
     def books(self) -> Mapping[Coin, OrderBook]:
@@ -224,8 +228,15 @@ class TimedPipeline:
         self._processing_times.add(self._clock.monotonic_ns() - started_at_ns)
         return events
 
-    def statistics_summary(self) -> FeedStatisticsSummary:
-        return self._pipeline.statistics_summary()
+    def counts(self) -> FeedCounts:
+        return self._pipeline.counts()
 
-    def processing_time_summary(self) -> DurationSummary | None:
+    def report(self) -> str:
+        return format_report(
+            self._pipeline.counts(),
+            self._pipeline.exchange_to_local_delay(),
+            self._processing_times.summary(),
+        )
+
+    def processing_time(self) -> DurationSummary | None:
         return self._processing_times.summary()

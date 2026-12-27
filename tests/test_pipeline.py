@@ -26,7 +26,7 @@ from hyperliquid_book_recorder.settings import VerificationSettings
 from hyperliquid_book_recorder.statistics import (
     DiffHandling,
     DurationSummary,
-    FeedStatisticsSummary,
+    FeedCounts,
 )
 from hyperliquid_book_recorder.verification import InvariantViolation, ReferenceOutcome
 
@@ -61,10 +61,10 @@ def process_all(pipeline: BookPipeline, records: tuple[Record, ...]) -> tuple[Pi
     return tuple(event for record in records for event in pipeline.process(record))
 
 
-def summary_after(records: tuple[Record, ...]) -> FeedStatisticsSummary:
+def counts_after(records: tuple[Record, ...]) -> FeedCounts:
     pipeline = new_pipeline()
     process_all(pipeline, records)
-    return pipeline.statistics_summary()
+    return pipeline.counts()
 
 
 def with_replaced_text(
@@ -80,7 +80,7 @@ def test_captured_liquid_session_matches_every_reference_snapshot() -> None:
 
     invalidations = process_all(pipeline, one_connection(PURR_USDC))
 
-    summary = pipeline.statistics_summary()
+    summary = pipeline.counts()
     assert invalidations == ()
     assert summary.references_by_outcome == {
         ReferenceOutcome.MATCHED_AT_SAME_TIMESTAMP: 2,
@@ -91,7 +91,7 @@ def test_captured_liquid_session_matches_every_reference_snapshot() -> None:
 
 
 def test_captured_quiet_session_matches_references_against_the_unchanged_book() -> None:
-    summary = summary_after(one_connection(THIN_BOOK))
+    summary = counts_after(one_connection(THIN_BOOK))
 
     assert summary.references_by_outcome == {
         ReferenceOutcome.MATCHED_AT_SAME_TIMESTAMP: 2,
@@ -101,7 +101,7 @@ def test_captured_quiet_session_matches_references_against_the_unchanged_book() 
 
 
 def test_every_kind_of_message_is_counted_by_channel() -> None:
-    summary = summary_after(one_connection(BTC))
+    summary = counts_after(one_connection(BTC))
 
     assert summary.messages_by_channel == {
         Channel.SUBSCRIPTION_RESPONSE: 3,
@@ -124,8 +124,8 @@ def test_reference_matches_whether_it_arrives_before_or_after_the_diff_with_its_
     )
 
     assert (
-        summary_after(one_connection(diff_first)).references_by_outcome
-        == summary_after(one_connection(reference_first)).references_by_outcome
+        counts_after(one_connection(diff_first)).references_by_outcome
+        == counts_after(one_connection(reference_first)).references_by_outcome
     )
 
 
@@ -144,7 +144,7 @@ def test_corrupted_diff_is_detected_at_the_next_reference_snapshot() -> None:
     assert mismatch.check.maintained_book is not None
     assert mismatch.check.maintained_book.bids != mismatch.check.reference_book.bids
     assert mismatch.check.maintained_book.asks == mismatch.check.reference_book.asks
-    assert pipeline.statistics_summary().books_invalidated == 1
+    assert pipeline.counts().books_invalidated == 1
 
 
 def test_lost_diff_is_detected_at_the_next_reference_snapshot() -> None:
@@ -166,7 +166,7 @@ def test_book_is_not_used_after_a_mismatch_until_a_new_snapshot_arrives() -> Non
 
     process_all(pipeline, one_connection(corrupted_session)[:-1])
 
-    summary = pipeline.statistics_summary()
+    summary = pipeline.counts()
     assert THIN_BOOK_COIN not in pipeline.books
     assert summary.diffs_by_handling[DiffHandling.IGNORED_WITHOUT_BOOK] > 0
     assert summary.references_by_outcome[ReferenceOutcome.NOT_COMPARABLE_NO_MAINTAINED_BOOK] > 0
@@ -197,10 +197,7 @@ def test_diff_removing_a_level_that_does_not_exist_invalidates_the_book() -> Non
     (inconsistent_diff,) = invalidations
     assert isinstance(inconsistent_diff, InconsistentDiff)
     assert inconsistent_diff.rejection.removed_index == 30
-    assert (
-        pipeline.statistics_summary().diffs_by_handling[DiffHandling.REMOVED_INDEX_OUT_OF_RANGE]
-        == 1
-    )
+    assert pipeline.counts().diffs_by_handling[DiffHandling.REMOVED_INDEX_OUT_OF_RANGE] == 1
 
 
 def test_diff_producing_a_level_without_size_invalidates_the_book() -> None:
@@ -214,9 +211,7 @@ def test_diff_producing_a_level_without_size_invalidates_the_book() -> None:
     (invariants_violated,) = invalidations
     assert isinstance(invariants_violated, InvariantsViolated)
     assert invariants_violated.violations == (InvariantViolation.NON_POSITIVE_SIZE,)
-    assert pipeline.statistics_summary().invariant_violations == {
-        InvariantViolation.NON_POSITIVE_SIZE: 1
-    }
+    assert pipeline.counts().invariant_violations == {InvariantViolation.NON_POSITIVE_SIZE: 1}
 
 
 def test_book_is_discarded_on_disconnect_and_diffs_wait_for_a_new_snapshot() -> None:
@@ -234,7 +229,7 @@ def test_book_is_discarded_on_disconnect_and_diffs_wait_for_a_new_snapshot() -> 
         ),
     )
 
-    summary = pipeline.statistics_summary()
+    summary = pipeline.counts()
     assert books_after_disconnect == {}
     assert invalidations == ()
     assert pipeline.books == {}
@@ -264,9 +259,7 @@ def test_reference_older_than_the_book_history_is_counted_as_not_compared() -> N
     process_all(pipeline, one_connection(late_reference_session))
 
     assert (
-        pipeline.statistics_summary().references_by_outcome[
-            ReferenceOutcome.NOT_COMPARABLE_OLDER_THAN_HISTORY
-        ]
+        pipeline.counts().references_by_outcome[ReferenceOutcome.NOT_COMPARABLE_OLDER_THAN_HISTORY]
         == 1
     )
 
@@ -282,7 +275,9 @@ def test_delay_is_the_receive_time_minus_the_exchange_time_of_each_applied_diff(
         ),
     )
 
-    delay = summary_after(records).exchange_to_local_delay
+    pipeline = new_pipeline()
+    process_all(pipeline, records)
+    delay = pipeline.exchange_to_local_delay()
 
     assert delay is not None
     assert delay.sample_count == 1
@@ -297,7 +292,7 @@ def test_error_reported_by_the_exchange_is_returned_and_counted() -> None:
     assert events == (
         ExchangeErrorReceived('Already subscribed: {"type":"l2","c":"BTC","s":null,"m":null}'),
     )
-    assert pipeline.statistics_summary().messages_by_channel == {Channel.ERROR: 1}
+    assert pipeline.counts().messages_by_channel == {Channel.ERROR: 1}
 
 
 def test_processing_time_of_each_record_is_measured_with_the_monotonic_clock() -> None:
@@ -307,10 +302,10 @@ def test_processing_time_of_each_record_is_measured_with_the_monotonic_clock() -
     for record in message_records(THIN_BOOK[:3]):
         timed_pipeline.process(record)
 
-    assert timed_pipeline.processing_time_summary() == DurationSummary(
+    assert timed_pipeline.processing_time() == DurationSummary(
         sample_count=3, p50_ns=40, p99_ns=500, maximum_ns=500
     )
-    assert timed_pipeline.statistics_summary().messages == 3
+    assert timed_pipeline.counts().messages == 3
     assert THIN_BOOK_COIN in timed_pipeline.books
 
 
@@ -330,5 +325,6 @@ def test_processing_the_same_records_twice_gives_identical_books_and_statistics(
     process_all(second_pipeline, records)
 
     assert first_pipeline.books == second_pipeline.books
-    assert first_pipeline.statistics_summary() == second_pipeline.statistics_summary()
+    assert first_pipeline.counts() == second_pipeline.counts()
+    assert first_pipeline.exchange_to_local_delay() == second_pipeline.exchange_to_local_delay()
     assert len(first_pipeline.books) == 1
