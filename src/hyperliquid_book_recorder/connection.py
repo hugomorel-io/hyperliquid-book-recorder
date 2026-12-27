@@ -48,8 +48,8 @@ class ExchangeConnection:
 
 
 @asynccontextmanager
-async def open_exchange_connection(
-    settings: ConnectionSettings,
+async def open_subscribed_connection(
+    settings: ConnectionSettings, subscriptions: tuple[Subscription, ...]
 ) -> AsyncIterator[ExchangeConnection]:
     # The exchange documents its own JSON heartbeat and does not say whether it answers
     # WebSocket ping frames, so the library's keepalive is switched off.
@@ -58,7 +58,9 @@ async def open_exchange_connection(
         open_timeout=settings.open_timeout_seconds,
         ping_interval=None,
     ) as websocket:
-        yield ExchangeConnection(websocket, settings)
+        connection = ExchangeConnection(websocket, settings)
+        await connection.subscribe(subscriptions)
+        yield connection
 
 
 def subscriptions_for(settings: SubscriptionSettings) -> tuple[Subscription, ...]:

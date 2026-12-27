@@ -10,13 +10,14 @@ from websockets.exceptions import ConnectionClosed
 from hyperliquid_book_recorder.connection import (
     ExchangeConnection,
     UnexpectedBinaryFrameError,
-    open_exchange_connection,
+    open_subscribed_connection,
     subscriptions_for,
 )
 from hyperliquid_book_recorder.messages import (
     Coin,
     L2BookSubscription,
     L2Subscription,
+    Subscription,
     TradesSubscription,
 )
 from hyperliquid_book_recorder.settings import ConnectionSettings, SubscriptionSettings
@@ -29,7 +30,7 @@ RECEIVE_TIMEOUT_SECONDS = 0.2
 
 @asynccontextmanager
 async def connection_to_local_server(
-    behaviour: ServerBehaviour,
+    behaviour: ServerBehaviour, subscriptions: tuple[Subscription, ...] = ()
 ) -> AsyncIterator[ExchangeConnection]:
     async with serve(behaviour, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
@@ -39,7 +40,7 @@ async def connection_to_local_server(
             heartbeat_interval_seconds=HEARTBEAT_INTERVAL_SECONDS,
             receive_timeout_seconds=RECEIVE_TIMEOUT_SECONDS,
         )
-        async with open_exchange_connection(settings) as connection:
+        async with open_subscribed_connection(settings, subscriptions) as connection:
             yield connection
 
 
@@ -52,23 +53,22 @@ async def stay_silent(server_connection: ServerConnection) -> None:
     await server_connection.wait_closed()
 
 
-def test_subscribing_sends_one_documented_request_per_subscription() -> None:
+def test_opening_a_connection_sends_one_documented_request_per_subscription() -> None:
+    subscriptions: tuple[Subscription, ...] = (
+        L2Subscription(Coin("BTC")),
+        L2BookSubscription(Coin("BTC")),
+        L2BookSubscription(Coin("ETH"), fast=True),
+        TradesSubscription(Coin("BTC")),
+    )
+
     async def scenario() -> list[str]:
-        async with connection_to_local_server(echo_every_frame) as connection:
-            await connection.subscribe(
-                [
-                    L2Subscription(Coin("BTC")),
-                    L2BookSubscription(Coin("BTC")),
-                    L2BookSubscription(Coin("BTC"), fast=True),
-                    TradesSubscription(Coin("BTC")),
-                ]
-            )
-            return [await connection.receive() for _ in range(4)]
+        async with connection_to_local_server(echo_every_frame, subscriptions) as connection:
+            return [await connection.receive() for _ in subscriptions]
 
     assert asyncio.run(scenario()) == [
         '{"method":"subscribe","subscription":{"type":"l2","c":"BTC"}}',
         '{"method":"subscribe","subscription":{"type":"l2Book","coin":"BTC"}}',
-        '{"method":"subscribe","subscription":{"type":"l2Book","coin":"BTC","fast":true}}',
+        '{"method":"subscribe","subscription":{"type":"l2Book","coin":"ETH","fast":true}}',
         '{"method":"subscribe","subscription":{"type":"trades","coin":"BTC"}}',
     ]
 
@@ -146,7 +146,7 @@ def test_connecting_to_a_closed_port_fails_with_an_operating_system_error() -> N
             heartbeat_interval_seconds=HEARTBEAT_INTERVAL_SECONDS,
             receive_timeout_seconds=RECEIVE_TIMEOUT_SECONDS,
         )
-        async with open_exchange_connection(settings):
+        async with open_subscribed_connection(settings, ()):
             pass
 
     with pytest.raises(OSError, match="Connect call failed"):
