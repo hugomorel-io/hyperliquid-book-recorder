@@ -3,7 +3,7 @@ from compression import zstd
 from pathlib import Path
 
 import pytest
-from captured_messages import load_raw_messages
+from captured_messages import load_raw_messages, message_records
 
 from hyperliquid_book_recorder.clock import NANOSECONDS_PER_SECOND, WallTimeNanoseconds
 from hyperliquid_book_recorder.records import (
@@ -39,14 +39,11 @@ def seconds_after_first_record(seconds: float) -> WallTimeNanoseconds:
     return WallTimeNanoseconds(FIRST_RECORD_TIME_NS + int(seconds * NANOSECONDS_PER_SECOND))
 
 
-def message_records(
+def fixture_records(
     fixture_name: str, first_received_at_ns: WallTimeNanoseconds = FIRST_RECORD_TIME_NS
 ) -> tuple[Record, ...]:
-    return tuple(
-        MessageReceived(
-            CONNECTION_ID, WallTimeNanoseconds(first_received_at_ns + position), raw_message
-        )
-        for position, raw_message in enumerate(load_raw_messages(fixture_name))
+    return message_records(
+        load_raw_messages(fixture_name), first_received_at_ns=first_received_at_ns
     )
 
 
@@ -58,7 +55,7 @@ def only_recording_path(directory: Path) -> Path:
 def test_written_records_are_read_back_unchanged(tmp_path: Path) -> None:
     records: tuple[Record, ...] = (
         ConnectionOpened(CONNECTION_ID, FIRST_RECORD_TIME_NS),
-        *message_records("btc_first_messages.jsonl"),
+        *fixture_records("btc_first_messages.jsonl"),
         MessageReceived(CONNECTION_ID, seconds_after_first_record(1), 'line\nbreak "quoted" é'),
         ConnectionClosed(CONNECTION_ID, seconds_after_first_record(2), "ConnectionClosedError()"),
     )
@@ -73,7 +70,7 @@ def test_written_records_are_read_back_unchanged(tmp_path: Path) -> None:
 
 def test_recording_file_is_named_after_the_utc_time_of_its_first_record(tmp_path: Path) -> None:
     with RecordingWriter(storage_settings(tmp_path)) as writer:
-        writer.write(message_records("thin_book.jsonl"))
+        writer.write(fixture_records("thin_book.jsonl"))
 
     assert only_recording_path(tmp_path).name == FIRST_RECORD_FILE_NAME
 
@@ -82,7 +79,7 @@ def test_recording_directory_is_created_when_missing(tmp_path: Path) -> None:
     directory = tmp_path / "nested" / "recordings"
 
     with RecordingWriter(storage_settings(directory)) as writer:
-        writer.write(message_records("thin_book.jsonl"))
+        writer.write(fixture_records("thin_book.jsonl"))
 
     assert len(recording_file_paths(directory)) == 1
 
@@ -108,7 +105,7 @@ def test_new_file_starts_once_the_rotation_period_has_elapsed(tmp_path: Path) ->
 
 
 def test_flushed_records_are_readable_before_the_file_is_closed(tmp_path: Path) -> None:
-    records = message_records("thin_book.jsonl")
+    records = fixture_records("thin_book.jsonl")
 
     with RecordingWriter(storage_settings(tmp_path)) as writer:
         writer.write(records)
@@ -121,9 +118,9 @@ def test_flushed_records_are_readable_before_the_file_is_closed(tmp_path: Path) 
 def test_truncated_final_file_keeps_every_record_up_to_the_last_complete_flush(
     tmp_path: Path,
 ) -> None:
-    first_batch = message_records("thin_book.jsonl")
-    second_batch = message_records("empty_books.jsonl", seconds_after_first_record(1))
-    third_batch = message_records("btc_first_messages.jsonl", seconds_after_first_record(2))
+    first_batch = fixture_records("thin_book.jsonl")
+    second_batch = fixture_records("empty_books.jsonl", seconds_after_first_record(1))
+    third_batch = fixture_records("btc_first_messages.jsonl", seconds_after_first_record(2))
     with RecordingWriter(storage_settings(tmp_path)) as writer:
         writer.write(first_batch)
         writer.write(second_batch)
@@ -158,8 +155,8 @@ def test_record_cut_in_half_by_a_crash_is_dropped(tmp_path: Path) -> None:
 
 
 def test_earlier_files_stay_readable_when_the_final_file_is_truncated(tmp_path: Path) -> None:
-    first_file_records = message_records("thin_book.jsonl")
-    second_file_records = message_records(
+    first_file_records = fixture_records("thin_book.jsonl")
+    second_file_records = fixture_records(
         "btc_first_messages.jsonl", seconds_after_first_record(ROTATION_PERIOD_SECONDS)
     )
     with RecordingWriter(storage_settings(tmp_path)) as writer:
@@ -185,7 +182,7 @@ def test_empty_file_left_by_a_crash_reads_as_no_records(tmp_path: Path) -> None:
 
 
 def test_existing_recording_file_is_never_overwritten(tmp_path: Path) -> None:
-    records = message_records("thin_book.jsonl")
+    records = fixture_records("thin_book.jsonl")
     with RecordingWriter(storage_settings(tmp_path)) as writer:
         writer.write(records)
 
@@ -197,7 +194,7 @@ def test_existing_recording_file_is_never_overwritten(tmp_path: Path) -> None:
 
 def test_corrupted_file_fails_loudly(tmp_path: Path) -> None:
     with RecordingWriter(storage_settings(tmp_path)) as writer:
-        writer.write(message_records("btc_first_messages.jsonl"))
+        writer.write(fixture_records("btc_first_messages.jsonl"))
     path = only_recording_path(tmp_path)
     recorded = bytearray(path.read_bytes())
     middle = len(recorded) // 2
@@ -211,7 +208,7 @@ def test_corrupted_file_fails_loudly(tmp_path: Path) -> None:
 
 def test_data_after_the_end_of_a_closed_file_fails_loudly(tmp_path: Path) -> None:
     with RecordingWriter(storage_settings(tmp_path)) as writer:
-        writer.write(message_records("thin_book.jsonl"))
+        writer.write(fixture_records("thin_book.jsonl"))
     path = only_recording_path(tmp_path)
 
     path.write_bytes(path.read_bytes() + b"unexpected")
