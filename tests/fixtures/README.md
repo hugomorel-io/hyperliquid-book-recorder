@@ -1,0 +1,13 @@
+# Captured exchange messages
+
+Every file holds raw WebSocket text frames from `wss://api.hyperliquid.xyz/ws`, one per
+line, exactly as received on 2026-12-27. Nothing was edited; files only select which
+frames of a capture are kept.
+
+| File | Contents |
+|---|---|
+| `btc_first_messages.jsonl` | The first 23 frames of a BTC connection: the three subscription acknowledgements, the `l2` snapshot, two `l2Book` snapshots, the trades backlog, a pong and compressed diffs. |
+| `purr_usdc_stale_diff_after_snapshot.jsonl` | `l2` and `l2Book` frames for PURR/USDC. The first diff carries the snapshot's own timestamp. Later diffs remove several levels at once. |
+| `thin_book.jsonl` | `l2` and `l2Book` frames for `@255`, a spot pair with 7 bids and 8 asks and only plain diffs. |
+| `empty_books.jsonl` | Snapshots for `@867` (no bids) and `@218` (no bids and no asks). |
+| `subscription_errors.jsonl` | The exchange's replies to a duplicate subscribe, to an unsubscribe without a subscription, and to a valid unsubscribe. |
