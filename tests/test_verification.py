@@ -124,6 +124,16 @@ def test_levels_that_differ_at_the_same_timestamp_are_a_mismatch_with_both_books
     assert checks[0].is_mismatch
 
 
+def test_difference_on_the_ask_side_alone_is_a_mismatch() -> None:
+    maintained_book = order_book(bids=(("100", "1"),), asks=(("101", "3"),))
+    reference_book = order_book(bids=(("100", "1"),), asks=(("101", "3"), ("102", "1")))
+    verifier = verifier_with_books(maintained_book)
+
+    checks = verifier.reference_received(reference_book)
+
+    assert [check.outcome for check in checks] == [ReferenceOutcome.MISMATCHED_AT_SAME_TIMESTAMP]
+
+
 def test_reference_between_two_books_is_compared_with_the_book_in_effect_at_its_time() -> None:
     verifier = verifier_with_books(book_at(1_000, "1"), book_at(3_000, "9"))
 

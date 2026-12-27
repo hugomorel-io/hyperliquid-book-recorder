@@ -248,6 +248,20 @@ def test_connection_opened_without_a_close_record_also_discards_the_book() -> No
     assert pipeline.books == {}
 
 
+def test_new_snapshot_starts_a_new_history_so_a_waiting_reference_is_not_compared() -> None:
+    snapshot, reference_at_snapshot_time, later_reference = THIN_BOOK[:3]
+    session = (snapshot, reference_at_snapshot_time, later_reference, snapshot, THIN_BOOK[3])
+
+    counts = counts_after(message_records(session))
+
+    assert counts.references_by_outcome == {
+        ReferenceOutcome.MATCHED_AT_SAME_TIMESTAMP: 1,
+        ReferenceOutcome.NOT_COMPARABLE_BOOK_DISCARDED: 1,
+    }
+    assert counts.l2_snapshots == 2
+    assert counts.books_invalidated == 0
+
+
 def test_reference_older_than_the_book_history_is_counted_as_not_compared() -> None:
     late_reference_session = (
         *PURR_USDC[:1],
