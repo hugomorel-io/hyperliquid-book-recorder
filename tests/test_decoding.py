@@ -19,12 +19,12 @@ from hyperliquid_book_recorder.messages import (
     L2SnapshotMessage,
     L2Subscription,
     LevelUpdate,
+    Method,
     PongMessage,
     Price,
     Size,
     SnapshotLevel,
-    SubscriptionMethod,
-    SubscriptionResponse,
+    SubscriptionRequest,
     SubscriptionResponseMessage,
     Trade,
     TradeId,
@@ -147,15 +147,13 @@ def test_subscription_acknowledgements_decode_to_the_acknowledged_subscription()
     messages = load_decoded_messages("btc_first_messages.jsonl")
 
     assert messages[BTC_L2_ACKNOWLEDGEMENT] == SubscriptionResponseMessage(
-        SubscriptionResponse(SubscriptionMethod.SUBSCRIBE, L2Subscription(Coin("BTC")))
+        SubscriptionRequest(Method.SUBSCRIBE, L2Subscription(Coin("BTC")))
     )
     assert messages[BTC_L2_BOOK_ACKNOWLEDGEMENT] == SubscriptionResponseMessage(
-        SubscriptionResponse(
-            SubscriptionMethod.SUBSCRIBE, L2BookSubscription(Coin("BTC"), fast=False)
-        )
+        SubscriptionRequest(Method.SUBSCRIBE, L2BookSubscription(Coin("BTC"), fast=False))
     )
     assert messages[BTC_TRADES_ACKNOWLEDGEMENT] == SubscriptionResponseMessage(
-        SubscriptionResponse(SubscriptionMethod.SUBSCRIBE, TradesSubscription(Coin("BTC")))
+        SubscriptionRequest(Method.SUBSCRIBE, TradesSubscription(Coin("BTC")))
     )
 
 
@@ -175,7 +173,7 @@ def test_exchange_errors_and_unsubscribe_acknowledgements_decode() -> None:
         'Already unsubscribed: {"type":"trades","coin":"ETH"}'
     )
     assert unsubscribed == SubscriptionResponseMessage(
-        SubscriptionResponse(SubscriptionMethod.UNSUBSCRIBE, L2Subscription(Coin("BTC")))
+        SubscriptionRequest(Method.UNSUBSCRIBE, L2Subscription(Coin("BTC")))
     )
 
 

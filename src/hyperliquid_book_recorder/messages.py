@@ -27,9 +27,10 @@ class SubscriptionType(StrEnum):
     TRADES = "trades"
 
 
-class SubscriptionMethod(StrEnum):
+class Method(StrEnum):
     SUBSCRIBE = "subscribe"
     UNSUBSCRIBE = "unsubscribe"
+    PING = "ping"
 
 
 class AggressorSide(StrEnum):
@@ -118,9 +119,13 @@ class TradesSubscription(
 type Subscription = L2Subscription | L2BookSubscription | TradesSubscription
 
 
-class SubscriptionResponse(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
-    method: SubscriptionMethod
+class SubscriptionRequest(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    method: Method
     subscription: Subscription
+
+
+class PingRequest(msgspec.Struct, frozen=True, tag_field="method", tag=Method.PING.value):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +150,7 @@ class TradesMessage:
 
 @dataclass(frozen=True, slots=True)
 class SubscriptionResponseMessage:
-    response: SubscriptionResponse
+    acknowledged_request: SubscriptionRequest
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,7 +13,7 @@ from hyperliquid_book_recorder.messages import (
     L2DiffMessage,
     L2SnapshotMessage,
     PongMessage,
-    SubscriptionResponse,
+    SubscriptionRequest,
     SubscriptionResponseMessage,
     Trade,
     TradesMessage,
@@ -44,7 +44,7 @@ class MessageDecoder:
         self._diff_decoder = msgspec.json.Decoder(BookDiff)
         self._snapshot_decoder = msgspec.json.Decoder(BookSnapshot)
         self._trades_decoder = msgspec.json.Decoder(tuple[Trade, ...])
-        self._subscription_response_decoder = msgspec.json.Decoder(SubscriptionResponse)
+        self._subscription_request_decoder = msgspec.json.Decoder(SubscriptionRequest)
         self._error_description_decoder = msgspec.json.Decoder(str)
 
     def decode(self, raw_message: str) -> ExchangeMessage:
@@ -58,7 +58,7 @@ class MessageDecoder:
                 return TradesMessage(self._trades_decoder.decode(envelope.data))
             case Channel.SUBSCRIPTION_RESPONSE:
                 return SubscriptionResponseMessage(
-                    self._subscription_response_decoder.decode(envelope.data)
+                    self._subscription_request_decoder.decode(envelope.data)
                 )
             case Channel.PONG:
                 return PongMessage()
