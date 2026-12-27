@@ -1,0 +1,21 @@
+import time
+from typing import NewType, Protocol
+
+WallTimeNanoseconds = NewType("WallTimeNanoseconds", int)
+MonotonicNanoseconds = NewType("MonotonicNanoseconds", int)
+
+NANOSECONDS_PER_SECOND = 1_000_000_000
+
+
+class Clock(Protocol):
+    def wall_time_ns(self) -> WallTimeNanoseconds: ...
+
+    def monotonic_ns(self) -> MonotonicNanoseconds: ...
+
+
+class SystemClock:
+    def wall_time_ns(self) -> WallTimeNanoseconds:
+        return WallTimeNanoseconds(time.time_ns())
+
+    def monotonic_ns(self) -> MonotonicNanoseconds:
+        return MonotonicNanoseconds(time.monotonic_ns())
