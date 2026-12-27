@@ -17,16 +17,15 @@ from hyperliquid_book_recorder.connection import (
     open_subscribed_connection,
     subscriptions_for,
 )
-from hyperliquid_book_recorder.decoding import MessageDecoder
 from hyperliquid_book_recorder.messages import Subscription
 from hyperliquid_book_recorder.pipeline import (
-    BookPipeline,
     ExchangeErrorReceived,
     InconsistentDiff,
     InvariantsViolated,
     PipelineEvent,
     ReferenceMismatch,
     TimedPipeline,
+    build_timed_pipeline,
 )
 from hyperliquid_book_recorder.records import (
     ConnectionClosed,
@@ -214,7 +213,7 @@ def build_recorder(settings: Settings) -> Recorder:
         ),
         writer=RecordingWriter(settings.storage),
         clock=clock,
-        pipeline=TimedPipeline(BookPipeline(settings.verification, MessageDecoder()), clock),
+        pipeline=build_timed_pipeline(settings.verification, clock),
     )
 
 

@@ -231,6 +231,9 @@ class TimedPipeline:
     def counts(self) -> FeedCounts:
         return self._pipeline.counts()
 
+    def exchange_to_local_delay(self) -> DurationSummary | None:
+        return self._pipeline.exchange_to_local_delay()
+
     def report(self) -> str:
         return format_report(
             self._pipeline.counts(),
@@ -240,3 +243,7 @@ class TimedPipeline:
 
     def processing_time(self) -> DurationSummary | None:
         return self._processing_times.summary()
+
+
+def build_timed_pipeline(settings: VerificationSettings, clock: Clock) -> TimedPipeline:
+    return TimedPipeline(BookPipeline(settings, MessageDecoder()), clock)

@@ -10,9 +10,8 @@ from captured_messages import load_raw_messages
 from fakes import FAKE_CLOCK_START_NS, FAKE_CLOCK_TICK_NS, FakeClock, RecordedSleeps
 
 from hyperliquid_book_recorder.clock import WallTimeNanoseconds
-from hyperliquid_book_recorder.decoding import MessageDecoder
 from hyperliquid_book_recorder.messages import Coin, L2Subscription, Subscription
-from hyperliquid_book_recorder.pipeline import BookPipeline, TimedPipeline
+from hyperliquid_book_recorder.pipeline import build_timed_pipeline
 from hyperliquid_book_recorder.recorder import (
     Connection,
     PendingRecordsOverflowError,
@@ -26,6 +25,7 @@ from hyperliquid_book_recorder.records import (
     MessageReceived,
     Record,
 )
+from hyperliquid_book_recorder.replay import replay_recording
 from hyperliquid_book_recorder.resilience import (
     ReconnectAttemptsExhaustedError,
     reconnect_on_connection_loss,
@@ -50,6 +50,7 @@ SHORT_FLUSH_INTERVAL_SECONDS = 0.01
 MAXIMUM_FLUSH_INTERVALS_TO_WAIT = 500
 MAXIMUM_CONSECUTIVE_FAILURES = 3
 STATUS_INTERVAL_SECONDS = 3600.0
+VERIFICATION_SETTINGS = VerificationSettings(book_history_size=64, maximum_levels_per_side=20)
 BTC_MESSAGES = load_raw_messages("btc_first_messages.jsonl")
 THIN_BOOK_MESSAGES = load_raw_messages("thin_book.jsonl")
 SUBSCRIPTION_ERROR_MESSAGES = load_raw_messages("subscription_errors.jsonl")
@@ -132,13 +133,7 @@ def recorder_for(
             StorageSettings(str(directory), rotation_period_seconds=3600.0, compression_level=3)
         ),
         clock=clock,
-        pipeline=TimedPipeline(
-            BookPipeline(
-                VerificationSettings(book_history_size=64, maximum_levels_per_side=20),
-                MessageDecoder(),
-            ),
-            clock,
-        ),
+        pipeline=build_timed_pipeline(VERIFICATION_SETTINGS, clock),
     )
 
 
@@ -427,3 +422,26 @@ def test_undecodable_message_stops_the_recorder_after_it_was_recorded(tmp_path: 
         record.raw_message for record in recording.records if isinstance(record, MessageReceived)
     ] == [BTC_MESSAGES[0], UNKNOWN_CHANNEL_MESSAGE]
     assert recording.ended_cleanly
+
+
+def test_replaying_what_the_recorder_wrote_reproduces_the_report_of_the_live_run(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> str:
+        exchange = ScriptedExchange(
+            [
+                [*BTC_MESSAGES, ConnectionResetError("peer reset")],
+                list(THIN_BOOK_MESSAGES_WITH_A_CORRUPTED_DIFF),
+            ]
+        )
+        recorder = recorder_for(exchange, tmp_path)
+        await record_until_script_finished(recorder, exchange)
+        return recorder.report()
+
+    live_report = asyncio.run(scenario())
+    replay_pipeline = build_timed_pipeline(VERIFICATION_SETTINGS, FakeClock())
+    replay_result = replay_recording(tmp_path, replay_pipeline)
+
+    assert replay_pipeline.report() == live_report
+    assert replay_result.counts.reconnects == 1
+    assert replay_result.counts.mismatches == 1
