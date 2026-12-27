@@ -53,6 +53,11 @@ class ReconnectSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True)
             raise ValueError("initial_delay_seconds must not exceed maximum_delay_seconds")
 
 
+class VerificationSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    book_history_size: PositiveCount
+    maximum_levels_per_side: PositiveCount
+
+
 class StorageSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     directory: NonEmptyText
     rotation_period_seconds: Annotated[float, msgspec.Meta(ge=1)]
@@ -72,6 +77,7 @@ class Settings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     connection: ConnectionSettings
     subscriptions: SubscriptionSettings
     reconnect: ReconnectSettings
+    verification: VerificationSettings
     storage: StorageSettings
     recorder: RecorderSettings
     logging: LoggingSettings

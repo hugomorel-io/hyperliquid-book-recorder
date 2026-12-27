@@ -20,6 +20,11 @@ jitter_fraction = 0.25
 stable_connection_seconds = 60.0
 maximum_consecutive_failures = 20
 
+[verification]
+# Maintained books kept per coin, for reference snapshots that arrive after newer diffs.
+book_history_size = 64
+maximum_levels_per_side = 20
+
 [storage]
 directory = "recordings"
 rotation_period_seconds = 3600.0

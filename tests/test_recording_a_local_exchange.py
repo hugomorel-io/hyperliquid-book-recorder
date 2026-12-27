@@ -21,6 +21,7 @@ from hyperliquid_book_recorder.settings import (
     Settings,
     StorageSettings,
     SubscriptionSettings,
+    VerificationSettings,
 )
 from hyperliquid_book_recorder.storage import read_recording_file, recording_file_paths
 
@@ -65,6 +66,7 @@ def settings_for(port: int, directory: Path) -> Settings:
             stable_connection_seconds=60.0,
             maximum_consecutive_failures=3,
         ),
+        verification=VerificationSettings(book_history_size=64, maximum_levels_per_side=20),
         storage=StorageSettings(
             str(directory), rotation_period_seconds=3600.0, compression_level=3
         ),
