@@ -67,6 +67,7 @@ class StorageSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 class RecorderSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     flush_interval_seconds: PositiveSeconds
     maximum_pending_records: PositiveCount
+    status_interval_seconds: PositiveSeconds
 
 
 class LoggingSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):

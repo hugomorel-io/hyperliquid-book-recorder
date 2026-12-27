@@ -1,13 +1,18 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import msgspec
 import pytest
 from captured_messages import load_raw_messages
 from fakes import FAKE_CLOCK_START_NS, FAKE_CLOCK_TICK_NS, FakeClock, RecordedSleeps
 
 from hyperliquid_book_recorder.clock import WallTimeNanoseconds
+from hyperliquid_book_recorder.decoding import MessageDecoder
+from hyperliquid_book_recorder.messages import Coin, L2Subscription, Subscription
+from hyperliquid_book_recorder.pipeline import BookPipeline, TimedPipeline
 from hyperliquid_book_recorder.recorder import (
     Connection,
     PendingRecordsOverflowError,
@@ -29,6 +34,7 @@ from hyperliquid_book_recorder.settings import (
     ReconnectSettings,
     RecorderSettings,
     StorageSettings,
+    VerificationSettings,
 )
 from hyperliquid_book_recorder.storage import (
     RecordingFileContents,
@@ -43,14 +49,32 @@ LONG_FLUSH_INTERVAL_SECONDS = 3600.0
 SHORT_FLUSH_INTERVAL_SECONDS = 0.01
 MAXIMUM_FLUSH_INTERVALS_TO_WAIT = 500
 MAXIMUM_CONSECUTIVE_FAILURES = 3
+STATUS_INTERVAL_SECONDS = 3600.0
 BTC_MESSAGES = load_raw_messages("btc_first_messages.jsonl")
 THIN_BOOK_MESSAGES = load_raw_messages("thin_book.jsonl")
+SUBSCRIPTION_ERROR_MESSAGES = load_raw_messages("subscription_errors.jsonl")
+THIN_BOOK_FIRST_DIFF = 3
+THIN_BOOK_MESSAGES_WITH_A_CORRUPTED_DIFF = (
+    *THIN_BOOK_MESSAGES[:THIN_BOOK_FIRST_DIFF],
+    THIN_BOOK_MESSAGES[THIN_BOOK_FIRST_DIFF].replace('"s":"144.0"', '"s":"145.0"'),
+    *THIN_BOOK_MESSAGES[THIN_BOOK_FIRST_DIFF + 1 :],
+)
+UNKNOWN_CHANNEL_MESSAGE = '{"channel":"l3Book","data":{}}'
 
 
 class ScriptedConnection:
-    def __init__(self, events: Iterator[ConnectionEvent], script_finished: asyncio.Event) -> None:
+    def __init__(
+        self,
+        events: Iterator[ConnectionEvent],
+        script_finished: asyncio.Event,
+        resubscriptions: list[Subscription],
+    ) -> None:
         self._events = events
         self._script_finished = script_finished
+        self._resubscriptions = resubscriptions
+
+    async def resubscribe(self, subscription: Subscription) -> None:
+        self._resubscriptions.append(subscription)
 
     async def send_heartbeats(self) -> None:
         await asyncio.Event().wait()
@@ -70,13 +94,14 @@ class ScriptedExchange:
     def __init__(self, connection_scripts: list[list[ConnectionEvent] | BaseException]) -> None:
         self._connection_scripts = iter(connection_scripts)
         self.script_finished = asyncio.Event()
+        self.resubscriptions: list[Subscription] = []
 
     @asynccontextmanager
     async def open_connection(self) -> AsyncIterator[Connection]:
         script = next(self._connection_scripts)
         if isinstance(script, BaseException):
             raise script
-        yield ScriptedConnection(iter(script), self.script_finished)
+        yield ScriptedConnection(iter(script), self.script_finished, self.resubscriptions)
 
 
 def recorder_for(
@@ -96,7 +121,9 @@ def recorder_for(
         maximum_consecutive_failures=MAXIMUM_CONSECUTIVE_FAILURES,
     )
     return Recorder(
-        settings=RecorderSettings(flush_interval_seconds, maximum_pending_records),
+        settings=RecorderSettings(
+            flush_interval_seconds, maximum_pending_records, STATUS_INTERVAL_SECONDS
+        ),
         open_connection=exchange.open_connection,
         reconnect=reconnect_on_connection_loss(
             reconnect_settings, clock, RecordedSleeps(), jitter_sample=lambda: 0.0
@@ -105,6 +132,13 @@ def recorder_for(
             StorageSettings(str(directory), rotation_period_seconds=3600.0, compression_level=3)
         ),
         clock=clock,
+        pipeline=TimedPipeline(
+            BookPipeline(
+                VerificationSettings(book_history_size=64, maximum_levels_per_side=20),
+                MessageDecoder(),
+            ),
+            clock,
+        ),
     )
 
 
@@ -291,3 +325,105 @@ def test_recorder_gives_up_when_connections_keep_failing(tmp_path: Path) -> None
         asyncio.run(scenario())
 
     assert raised.group_contains(ReconnectAttemptsExhaustedError)
+
+
+def test_corrupted_diff_makes_the_recorder_request_a_new_snapshot_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert THIN_BOOK_MESSAGES_WITH_A_CORRUPTED_DIFF != THIN_BOOK_MESSAGES
+
+    async def scenario() -> list[Subscription]:
+        exchange = ScriptedExchange([list(THIN_BOOK_MESSAGES_WITH_A_CORRUPTED_DIFF)])
+        await record_until_script_finished(recorder_for(exchange, tmp_path), exchange)
+        return exchange.resubscriptions
+
+    with caplog.at_level(logging.ERROR):
+        resubscriptions = asyncio.run(scenario())
+
+    assert resubscriptions == [L2Subscription(Coin("@255"))]
+    (invalidation_log,) = [record.getMessage() for record in caplog.records]
+    assert "book of @255 invalidated" in invalidation_log
+    assert '"outcome":"mismatched_unchanged_book"' in invalidation_log
+    assert '"reference_book":{"coin":"@255"' in invalidation_log
+    assert '"maintained_book":{"coin":"@255"' in invalidation_log
+    assert '"size":"145.0"' in invalidation_log
+    assert '"size":"144.0"' in invalidation_log
+
+
+def test_books_that_agree_never_trigger_a_new_subscription(tmp_path: Path) -> None:
+    async def scenario() -> list[Subscription]:
+        exchange = ScriptedExchange([list(THIN_BOOK_MESSAGES)])
+        await record_until_script_finished(recorder_for(exchange, tmp_path), exchange)
+        return exchange.resubscriptions
+
+    assert asyncio.run(scenario()) == []
+
+
+def test_report_after_recording_counts_messages_matches_and_mismatches(tmp_path: Path) -> None:
+    async def scenario() -> str:
+        exchange = ScriptedExchange([list(THIN_BOOK_MESSAGES_WITH_A_CORRUPTED_DIFF)])
+        recorder = recorder_for(exchange, tmp_path)
+        await record_until_script_finished(recorder, exchange)
+        return recorder.report()
+
+    report_lines = [line.split() for line in asyncio.run(scenario()).splitlines()]
+
+    assert ["l2", "21"] in report_lines
+    assert ["l2Book", "7"] in report_lines
+    assert ["matches", "2"] in report_lines
+    assert ["mismatches", "1"] in report_lines
+    assert ["not", "compared", "4"] in report_lines
+    assert ["books", "invalidated", "1"] in report_lines
+
+
+def test_statistics_are_logged_when_recording_stops(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def scenario() -> None:
+        exchange = ScriptedExchange([list(BTC_MESSAGES)])
+        await record_until_script_finished(recorder_for(exchange, tmp_path), exchange)
+
+    with caplog.at_level(logging.INFO):
+        asyncio.run(scenario())
+
+    (report_log,) = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("statistics of this run")
+    ]
+    assert "depends on clock synchronisation" in report_log
+    assert "processing time per record" in report_log
+
+
+def test_error_reported_by_the_exchange_is_logged_and_recording_continues(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def scenario() -> None:
+        exchange = ScriptedExchange([[SUBSCRIPTION_ERROR_MESSAGES[0], BTC_MESSAGES[0]]])
+        await record_until_script_finished(recorder_for(exchange, tmp_path), exchange)
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(scenario())
+
+    (warning,) = [record.getMessage() for record in caplog.records]
+    assert warning == (
+        "the exchange reported an error: Already subscribed: "
+        '{"type":"l2","c":"BTC","s":null,"m":null}'
+    )
+    assert len(only_recording(tmp_path).records) == 4
+
+
+def test_undecodable_message_stops_the_recorder_after_it_was_recorded(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        exchange = ScriptedExchange([[BTC_MESSAGES[0], UNKNOWN_CHANNEL_MESSAGE, BTC_MESSAGES[1]]])
+        await record_until_script_finished(recorder_for(exchange, tmp_path), exchange)
+
+    with pytest.raises(ExceptionGroup) as raised:
+        asyncio.run(scenario())
+
+    assert raised.group_contains(msgspec.ValidationError)
+    recording = only_recording(tmp_path)
+    assert [
+        record.raw_message for record in recording.records if isinstance(record, MessageReceived)
+    ] == [BTC_MESSAGES[0], UNKNOWN_CHANNEL_MESSAGE]
+    assert recording.ended_cleanly

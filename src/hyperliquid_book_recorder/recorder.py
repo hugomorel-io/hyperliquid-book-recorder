@@ -9,8 +9,25 @@ from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import Protocol
 
+import msgspec
+
 from hyperliquid_book_recorder.clock import Clock, SystemClock
-from hyperliquid_book_recorder.connection import open_subscribed_connection, subscriptions_for
+from hyperliquid_book_recorder.connection import (
+    l2_subscription_for,
+    open_subscribed_connection,
+    subscriptions_for,
+)
+from hyperliquid_book_recorder.decoding import MessageDecoder
+from hyperliquid_book_recorder.messages import Subscription
+from hyperliquid_book_recorder.pipeline import (
+    BookPipeline,
+    ExchangeErrorReceived,
+    InconsistentDiff,
+    InvariantsViolated,
+    PipelineEvent,
+    ReferenceMismatch,
+    TimedPipeline,
+)
 from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionId,
@@ -20,6 +37,7 @@ from hyperliquid_book_recorder.records import (
 )
 from hyperliquid_book_recorder.resilience import reconnect_on_connection_loss
 from hyperliquid_book_recorder.settings import RecorderSettings, Settings
+from hyperliquid_book_recorder.statistics import format_status
 from hyperliquid_book_recorder.storage import RecordingWriter
 
 logger = logging.getLogger(__name__)
@@ -32,10 +50,13 @@ class Connection(Protocol):
 
     async def receive(self) -> str: ...
 
+    async def resubscribe(self, subscription: Subscription) -> None: ...
+
 
 type OpenConnection = Callable[[], AbstractAsyncContextManager[Connection]]
 type RunConnection = Callable[[], Awaitable[None]]
 type Reconnect = Callable[[RunConnection], RunConnection]
+type RecordAndProcess = Callable[[Record], tuple[PipelineEvent, ...]]
 
 
 class PendingRecordsOverflowError(RuntimeError):
@@ -80,14 +101,14 @@ class _FlushOnExit:
 
 class _RecordedConnectionBoundaries:
     def __init__(
-        self, pending_records: PendingRecords, clock: Clock, connection_id: ConnectionId
+        self, record_and_process: RecordAndProcess, clock: Clock, connection_id: ConnectionId
     ) -> None:
-        self._pending_records = pending_records
+        self._record_and_process = record_and_process
         self._clock = clock
         self._connection_id = connection_id
 
     def __enter__(self) -> None:
-        self._pending_records.add(ConnectionOpened(self._connection_id, self._clock.wall_time_ns()))
+        self._record_and_process(ConnectionOpened(self._connection_id, self._clock.wall_time_ns()))
 
     def __exit__(
         self,
@@ -96,7 +117,7 @@ class _RecordedConnectionBoundaries:
         traceback: TracebackType | None,
     ) -> None:
         closing_error = None if exception is None else repr(exception)
-        self._pending_records.add(
+        self._record_and_process(
             ConnectionClosed(self._connection_id, self._clock.wall_time_ns(), closing_error)
         )
 
@@ -110,12 +131,14 @@ class Recorder:
         reconnect: Reconnect,
         writer: RecordingWriter,
         clock: Clock,
+        pipeline: TimedPipeline,
     ) -> None:
         self._settings = settings
         self._open_connection = open_connection
         self._record_with_reconnects = reconnect(self._record_one_connection)
         self._writer = writer
         self._clock = clock
+        self._pipeline = pipeline
         self._pending_records = PendingRecords(settings.maximum_pending_records)
         self._connection_ids = itertools.count(FIRST_CONNECTION_ID)
 
@@ -123,12 +146,21 @@ class Recorder:
         with self._writer, _FlushOnExit(self._pending_records, self._writer):
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(self._flush_periodically())
+                tasks.create_task(self._log_status_periodically())
                 tasks.create_task(self._record_connections())
+
+    def report(self) -> str:
+        return self._pipeline.report()
 
     async def _flush_periodically(self) -> None:
         while True:
             await asyncio.sleep(self._settings.flush_interval_seconds)
             self._writer.write(self._pending_records.take_all())
+
+    async def _log_status_periodically(self) -> None:
+        while True:
+            await asyncio.sleep(self._settings.status_interval_seconds)
+            logger.info("%s", format_status(self._pipeline.counts()))
 
     async def _record_connections(self) -> None:
         await self._record_with_reconnects()
@@ -137,7 +169,9 @@ class Recorder:
         async with self._open_connection() as connection:
             connection_id = ConnectionId(next(self._connection_ids))
             logger.info("connection %d opened", connection_id)
-            with _RecordedConnectionBoundaries(self._pending_records, self._clock, connection_id):
+            with _RecordedConnectionBoundaries(
+                self._record_and_process, self._clock, connection_id
+            ):
                 async with asyncio.TaskGroup() as tasks:
                     tasks.create_task(connection.send_heartbeats())
                     tasks.create_task(self._record_messages(connection, connection_id))
@@ -145,9 +179,25 @@ class Recorder:
     async def _record_messages(self, connection: Connection, connection_id: ConnectionId) -> None:
         while True:
             raw_message = await connection.receive()
-            self._pending_records.add(
-                MessageReceived(connection_id, self._clock.wall_time_ns(), raw_message)
-            )
+            record = MessageReceived(connection_id, self._clock.wall_time_ns(), raw_message)
+            for event in self._record_and_process(record):
+                await self._react_to(event, connection)
+
+    def _record_and_process(self, record: Record) -> tuple[PipelineEvent, ...]:
+        self._pending_records.add(record)
+        return self._pipeline.process(record)
+
+    async def _react_to(self, event: PipelineEvent, connection: Connection) -> None:
+        match event:
+            case ExchangeErrorReceived(description):
+                logger.warning("the exchange reported an error: %s", description)
+            case ReferenceMismatch() | InvariantsViolated() | InconsistentDiff():
+                logger.error(
+                    "book of %s invalidated, requesting a new snapshot: %s",
+                    event.coin,
+                    msgspec.json.encode(event).decode(),
+                )
+                await connection.resubscribe(l2_subscription_for(event.coin))
 
 
 def build_recorder(settings: Settings) -> Recorder:
@@ -164,6 +214,7 @@ def build_recorder(settings: Settings) -> Recorder:
         ),
         writer=RecordingWriter(settings.storage),
         clock=clock,
+        pipeline=TimedPipeline(BookPipeline(settings.verification, MessageDecoder()), clock),
     )
 
 
@@ -177,5 +228,6 @@ async def record_until_stopped(recorder: Recorder, stop_requested: asyncio.Event
     # task ends, so a requested stop finishes without an exception to catch.
     recording.cancel()
     await asyncio.wait({recording})
+    logger.info("statistics of this run\n%s", recorder.report())
     if not recording.cancelled():
         recording.result()

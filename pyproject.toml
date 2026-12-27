@@ -55,6 +55,10 @@ ignore = [
     "INP001",
 ]
 
+[tool.ruff.lint.pylint]
+# The recorder takes its six collaborators as keyword-only constructor arguments.
+max-args = 6
+
 [tool.ruff.lint.mccabe]
 max-complexity = 8
 

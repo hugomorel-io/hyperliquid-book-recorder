@@ -70,7 +70,9 @@ def settings_for(port: int, directory: Path) -> Settings:
         storage=StorageSettings(
             str(directory), rotation_period_seconds=3600.0, compression_level=3
         ),
-        recorder=RecorderSettings(FLUSH_INTERVAL_SECONDS, maximum_pending_records=1000),
+        recorder=RecorderSettings(
+            FLUSH_INTERVAL_SECONDS, maximum_pending_records=1000, status_interval_seconds=0.05
+        ),
         logging=LoggingSettings(LogLevel.INFO),
     )
 

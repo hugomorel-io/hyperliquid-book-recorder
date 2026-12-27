@@ -34,6 +34,7 @@ compression_level = 3
 # A crash loses at most the messages received during one flush interval.
 flush_interval_seconds = 1.0
 maximum_pending_records = 100000
+status_interval_seconds = 60.0
 
 [logging]
 level = "INFO"
