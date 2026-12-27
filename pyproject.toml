@@ -9,6 +9,9 @@ dependencies = [
     "websockets>=17.4",
 ]
 
+[project.scripts]
+hyperliquid-book-recorder = "hyperliquid_book_recorder.cli:main"
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.179.0",

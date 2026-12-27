@@ -1,13 +1,16 @@
 import asyncio
+import functools
 import itertools
 import logging
+import random
 from collections import deque
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import Protocol
 
-from hyperliquid_book_recorder.clock import Clock
+from hyperliquid_book_recorder.clock import Clock, SystemClock
+from hyperliquid_book_recorder.connection import open_subscribed_connection, subscriptions_for
 from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionId,
@@ -15,7 +18,8 @@ from hyperliquid_book_recorder.records import (
     MessageReceived,
     Record,
 )
-from hyperliquid_book_recorder.settings import RecorderSettings
+from hyperliquid_book_recorder.resilience import reconnect_on_connection_loss
+from hyperliquid_book_recorder.settings import RecorderSettings, Settings
 from hyperliquid_book_recorder.storage import RecordingWriter
 
 logger = logging.getLogger(__name__)
@@ -144,6 +148,23 @@ class Recorder:
             self._pending_records.add(
                 MessageReceived(connection_id, self._clock.wall_time_ns(), raw_message)
             )
+
+
+def build_recorder(settings: Settings) -> Recorder:
+    clock = SystemClock()
+    return Recorder(
+        settings=settings.recorder,
+        open_connection=functools.partial(
+            open_subscribed_connection,
+            settings.connection,
+            subscriptions_for(settings.subscriptions),
+        ),
+        reconnect=reconnect_on_connection_loss(
+            settings.reconnect, clock, asyncio.sleep, random.random
+        ),
+        writer=RecordingWriter(settings.storage),
+        clock=clock,
+    )
 
 
 async def record_until_stopped(recorder: Recorder, stop_requested: asyncio.Event) -> None:
