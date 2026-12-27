@@ -1,6 +1,11 @@
 import msgspec
 import pytest
-from captured_messages import FIRST_RECEIVE_TIME_NS, load_raw_messages, message_records
+from captured_messages import (
+    FIRST_RECEIVE_TIME_NS,
+    connection_records,
+    load_raw_messages,
+    message_records,
+)
 from fakes import ScriptedMonotonicClock
 
 from hyperliquid_book_recorder.clock import WallTimeNanoseconds
@@ -16,7 +21,6 @@ from hyperliquid_book_recorder.pipeline import (
     TimedPipeline,
 )
 from hyperliquid_book_recorder.records import (
-    ConnectionClosed,
     ConnectionId,
     ConnectionOpened,
     MessageReceived,
@@ -50,11 +54,7 @@ def new_pipeline(book_history_size: int = 64) -> BookPipeline:
 
 
 def one_connection(raw_messages: tuple[str, ...], connection_id: int = 1) -> tuple[Record, ...]:
-    return (
-        ConnectionOpened(ConnectionId(connection_id), FIRST_RECEIVE_TIME_NS),
-        *message_records(raw_messages, connection_id=connection_id),
-        ConnectionClosed(ConnectionId(connection_id), CLOSE_TIME_NS, None),
-    )
+    return connection_records(raw_messages, connection_id=connection_id)
 
 
 def process_all(pipeline: BookPipeline, records: tuple[Record, ...]) -> tuple[PipelineEvent, ...]:

@@ -3,7 +3,13 @@ from pathlib import Path
 from hyperliquid_book_recorder.clock import WallTimeNanoseconds
 from hyperliquid_book_recorder.decoding import MessageDecoder
 from hyperliquid_book_recorder.messages import ExchangeMessage
-from hyperliquid_book_recorder.records import ConnectionId, MessageReceived
+from hyperliquid_book_recorder.records import (
+    ConnectionClosed,
+    ConnectionId,
+    ConnectionOpened,
+    MessageReceived,
+    Record,
+)
 
 FIXTURES_DIRECTORY = Path(__file__).parent / "fixtures"
 FIRST_RECEIVE_TIME_NS = WallTimeNanoseconds(1_798_390_631_340_979_000)
@@ -31,4 +37,21 @@ def message_records(
             raw_message,
         )
         for position, raw_message in enumerate(raw_messages)
+    )
+
+
+def connection_records(
+    raw_messages: tuple[str, ...],
+    *,
+    connection_id: int = 1,
+    opened_at_ns: int = FIRST_RECEIVE_TIME_NS,
+) -> tuple[Record, ...]:
+    messages = message_records(
+        raw_messages, connection_id=connection_id, first_received_at_ns=opened_at_ns + 1
+    )
+    closed_at_ns = WallTimeNanoseconds(opened_at_ns + len(raw_messages) + 1)
+    return (
+        ConnectionOpened(ConnectionId(connection_id), WallTimeNanoseconds(opened_at_ns)),
+        *messages,
+        ConnectionClosed(ConnectionId(connection_id), closed_at_ns, None),
     )
