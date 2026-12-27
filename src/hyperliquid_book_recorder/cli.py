@@ -2,10 +2,14 @@ import argparse
 import asyncio
 import logging
 import signal
+import sys
 from enum import StrEnum
 from pathlib import Path
 
+from hyperliquid_book_recorder.clock import SystemClock
+from hyperliquid_book_recorder.pipeline import build_timed_pipeline
 from hyperliquid_book_recorder.recorder import build_recorder, record_until_stopped
+from hyperliquid_book_recorder.replay import format_replay_result, replay_recording
 from hyperliquid_book_recorder.settings import Settings, load_settings
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -14,18 +18,25 @@ STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 class Command(StrEnum):
     RECORD = "record"
+    REPLAY = "replay"
 
 
 class _Arguments(argparse.Namespace):
     command: Command
     settings_path: Path
+    recording_directory: Path | None
 
 
 def main() -> None:
     arguments = _parse_arguments()
     settings = load_settings(arguments.settings_path)
     logging.basicConfig(level=settings.logging.level.value, format=LOG_FORMAT)
-    asyncio.run(_record_until_interrupted(settings))
+    match arguments.command:
+        case Command.RECORD:
+            asyncio.run(_record_until_interrupted(settings))
+        case Command.REPLAY:
+            recording_directory = arguments.recording_directory or Path(settings.storage.directory)
+            sys.stdout.write(_replay(settings, recording_directory) + "\n")
 
 
 def _parse_arguments() -> _Arguments:
@@ -36,10 +47,25 @@ def _parse_arguments() -> _Arguments:
     record = commands.add_parser(
         Command.RECORD.value, help="record market data until interrupted with Ctrl+C"
     )
-    record.add_argument(
-        "--settings", dest="settings_path", type=Path, required=True, help="path to a TOML file"
+    replay = commands.add_parser(
+        Command.REPLAY.value, help="rebuild and verify the books of a recording, then report"
     )
+    replay.add_argument(
+        "--recording",
+        dest="recording_directory",
+        type=Path,
+        help="directory of recording files (default: the storage directory of the settings)",
+    )
+    for command_parser in (record, replay):
+        command_parser.add_argument(
+            "--settings", dest="settings_path", type=Path, required=True, help="path to a TOML file"
+        )
     return parser.parse_args(namespace=_Arguments())
+
+
+def _replay(settings: Settings, recording_directory: Path) -> str:
+    pipeline = build_timed_pipeline(settings.verification, SystemClock())
+    return format_replay_result(replay_recording(recording_directory, pipeline))
 
 
 async def _record_until_interrupted(settings: Settings) -> None:
