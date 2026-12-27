@@ -24,6 +24,9 @@ class ReferenceOutcome(StrEnum):
     NOT_COMPARABLE_BOOK_DISCARDED = "not_comparable_book_discarded"
 
 
+MATCHES = frozenset(
+    {ReferenceOutcome.MATCHED_AT_SAME_TIMESTAMP, ReferenceOutcome.MATCHED_UNCHANGED_BOOK}
+)
 MISMATCHES = frozenset(
     {ReferenceOutcome.MISMATCHED_AT_SAME_TIMESTAMP, ReferenceOutcome.MISMATCHED_UNCHANGED_BOOK}
 )

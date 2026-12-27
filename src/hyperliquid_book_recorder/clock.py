@@ -5,6 +5,8 @@ WallTimeNanoseconds = NewType("WallTimeNanoseconds", int)
 MonotonicNanoseconds = NewType("MonotonicNanoseconds", int)
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
+NANOSECONDS_PER_MILLISECOND = 1_000_000
+NANOSECONDS_PER_MICROSECOND = 1_000
 
 
 class Clock(Protocol):
