@@ -1,0 +1,66 @@
+[project]
+name = "hyperliquid-book-recorder"
+version = "0.1.0"
+description = "Records Hyperliquid public market data, maintains a verified local order book and replays recordings deterministically."
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "msgspec>=0.23.0",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.179.0",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    # The project documents itself through names; docstrings are deliberately absent.
+    "D",
+    # Both conflict with the formatter.
+    "COM812",
+    "ISC001",
+    # Exception messages are built inline where the exception is raised.
+    "EM",
+    "TRY003",
+    # No per-file copyright headers.
+    "CPY",
+    # msgspec resolves annotations at runtime, so imports stay unconditional everywhere.
+    "TC",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    # pytest assertions.
+    "S101",
+    # Expected values in assertions are literal on purpose.
+    "PLR2004",
+    # Tests are not an importable package.
+    "INP001",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+filterwarnings = ["error"]
