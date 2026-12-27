@@ -102,7 +102,8 @@ class L2BookSubscription(
     coin: Coin
     significant_figures: int | None = msgspec.field(name="nSigFigs", default=None)
     mantissa: int | None = None
-    # Undocumented: the exchange echoes this field in every l2Book acknowledgement.
+    # Undocumented: the exchange echoes this field in every l2Book acknowledgement. It is
+    # never requested: with it, snapshots hold only 5 levels per side, too few to verify a book.
     fast: bool | None = None
 
 

@@ -185,12 +185,14 @@ def test_message_on_an_unknown_channel_fails_loudly() -> None:
         MessageDecoder().decode(raw_message)
 
 
-def test_snapshot_with_an_unknown_field_fails_loudly() -> None:
-    raw_l2_book_message = load_raw_messages("btc_first_messages.jsonl")[BTC_L2_BOOK]
-    raw_message = raw_l2_book_message.replace('"coin":"BTC"', '"coin":"BTC","sequence":7')
+def test_captured_fast_l2_book_snapshot_with_its_undocumented_field_fails_loudly() -> None:
+    acknowledgement, fast_snapshot = load_raw_messages("fast_l2_book.jsonl")
 
-    with pytest.raises(msgspec.ValidationError, match="unknown field `sequence`"):
-        MessageDecoder().decode(raw_message)
+    assert MessageDecoder().decode(acknowledgement) == SubscriptionResponseMessage(
+        SubscriptionRequest(Method.SUBSCRIBE, L2BookSubscription(Coin("@255"), fast=True))
+    )
+    with pytest.raises(msgspec.ValidationError, match="unknown field `fast`"):
+        MessageDecoder().decode(fast_snapshot)
 
 
 def test_price_that_is_not_a_number_fails_loudly() -> None:

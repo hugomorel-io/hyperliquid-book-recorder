@@ -59,7 +59,7 @@ def test_opening_a_connection_sends_one_documented_request_per_subscription() ->
     subscriptions: tuple[Subscription, ...] = (
         L2Subscription(Coin("BTC")),
         L2BookSubscription(Coin("BTC")),
-        L2BookSubscription(Coin("ETH"), fast=True),
+        L2BookSubscription(Coin("ETH")),
         TradesSubscription(Coin("BTC")),
     )
 
@@ -70,7 +70,7 @@ def test_opening_a_connection_sends_one_documented_request_per_subscription() ->
     assert asyncio.run(scenario()) == [
         '{"method":"subscribe","subscription":{"type":"l2","c":"BTC"}}',
         '{"method":"subscribe","subscription":{"type":"l2Book","coin":"BTC"}}',
-        '{"method":"subscribe","subscription":{"type":"l2Book","coin":"ETH","fast":true}}',
+        '{"method":"subscribe","subscription":{"type":"l2Book","coin":"ETH"}}',
         '{"method":"subscribe","subscription":{"type":"trades","coin":"BTC"}}',
     ]
 
@@ -169,7 +169,7 @@ def test_connecting_to_a_closed_port_fails_with_an_operating_system_error() -> N
 
 
 def test_every_coin_is_subscribed_to_l2_l2_book_and_trades() -> None:
-    settings = SubscriptionSettings(coins=(Coin("BTC"), Coin("ETH")), request_fast_l2_book=False)
+    settings = SubscriptionSettings(coins=(Coin("BTC"), Coin("ETH")))
 
     assert subscriptions_for(settings) == (
         L2Subscription(Coin("BTC")),
@@ -179,9 +179,3 @@ def test_every_coin_is_subscribed_to_l2_l2_book_and_trades() -> None:
         L2BookSubscription(Coin("ETH")),
         TradesSubscription(Coin("ETH")),
     )
-
-
-def test_fast_l2_book_is_requested_only_when_enabled() -> None:
-    settings = SubscriptionSettings(coins=(Coin("BTC"),), request_fast_l2_book=True)
-
-    assert L2BookSubscription(Coin("BTC"), fast=True) in subscriptions_for(settings)

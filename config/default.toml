@@ -9,8 +9,6 @@ receive_timeout_seconds = 45.0
 
 [subscriptions]
 coins = ["BTC", "ETH"]
-# Undocumented l2Book flag: snapshots arrive about every 0.5 s instead of every 18 s.
-request_fast_l2_book = false
 
 [reconnect]
 initial_delay_seconds = 1.0

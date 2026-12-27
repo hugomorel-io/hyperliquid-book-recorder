@@ -74,13 +74,12 @@ def l2_subscription_for(coin: Coin) -> L2Subscription:
 
 
 def subscriptions_for(settings: SubscriptionSettings) -> tuple[Subscription, ...]:
-    fast_l2_book = True if settings.request_fast_l2_book else None
     return tuple(
         subscription
         for coin in settings.coins
         for subscription in (
             l2_subscription_for(coin),
-            L2BookSubscription(coin, fast=fast_l2_book),
+            L2BookSubscription(coin),
             TradesSubscription(coin),
         )
     )

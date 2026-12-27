@@ -11,3 +11,4 @@ frames of a capture are kept.
 | `thin_book.jsonl` | `l2` and `l2Book` frames for `@255`, a spot pair with 7 bids and 8 asks and only plain diffs. |
 | `empty_books.jsonl` | Snapshots for `@867` (no bids) and `@218` (no bids and no asks). |
 | `subscription_errors.jsonl` | The exchange's replies to a duplicate subscribe, to an unsubscribe without a subscription, and to a valid unsubscribe. |
+| `fast_l2_book.jsonl` | The acknowledgement and first snapshot of an `l2Book` subscription for `@255` sent with the undocumented `"fast": true`: the snapshot has an extra `fast` field and only 5 levels per side. The recorder never requests it. |

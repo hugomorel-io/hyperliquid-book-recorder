@@ -34,7 +34,6 @@ class ConnectionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True
 
 class SubscriptionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     coins: Annotated[tuple[NonEmptyCoin, ...], msgspec.Meta(min_length=1)]
-    request_fast_l2_book: bool
 
     def __post_init__(self) -> None:
         if len(set(self.coins)) != len(self.coins):
