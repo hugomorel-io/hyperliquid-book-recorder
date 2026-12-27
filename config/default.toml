@@ -1,0 +1,3 @@
+[exchange]
+websocket_url = "wss://api.hyperliquid.xyz/ws"
+coins = ["BTC", "ETH"]
