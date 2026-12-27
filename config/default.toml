@@ -1,6 +1,8 @@
 [connection]
 websocket_url = "wss://api.hyperliquid.xyz/ws"
 open_timeout_seconds = 10.0
+# After a receive timeout, the closing handshake of a dead connection waits this long.
+close_timeout_seconds = 5.0
 # The exchange closes a connection it has not written to for 60 seconds.
 heartbeat_interval_seconds = 20.0
 receive_timeout_seconds = 45.0

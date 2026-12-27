@@ -38,6 +38,7 @@ async def connection_to_local_server(
         settings = ConnectionSettings(
             websocket_url=f"ws://127.0.0.1:{port}",
             open_timeout_seconds=5.0,
+            close_timeout_seconds=1.0,
             heartbeat_interval_seconds=HEARTBEAT_INTERVAL_SECONDS,
             receive_timeout_seconds=RECEIVE_TIMEOUT_SECONDS,
         )
@@ -156,6 +157,7 @@ def test_connecting_to_a_closed_port_fails_with_an_operating_system_error() -> N
         settings = ConnectionSettings(
             websocket_url=f"ws://127.0.0.1:{await unused_local_port()}",
             open_timeout_seconds=5.0,
+            close_timeout_seconds=1.0,
             heartbeat_interval_seconds=HEARTBEAT_INTERVAL_SECONDS,
             receive_timeout_seconds=RECEIVE_TIMEOUT_SECONDS,
         )

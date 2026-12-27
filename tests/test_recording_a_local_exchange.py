@@ -54,6 +54,7 @@ def settings_for(port: int, directory: Path) -> Settings:
         connection=ConnectionSettings(
             websocket_url=f"ws://127.0.0.1:{port}",
             open_timeout_seconds=5.0,
+            close_timeout_seconds=1.0,
             heartbeat_interval_seconds=0.05,
             receive_timeout_seconds=5.0,
         ),

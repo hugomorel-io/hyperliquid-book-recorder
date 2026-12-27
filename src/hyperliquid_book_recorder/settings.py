@@ -23,6 +23,7 @@ class LogLevel(StrEnum):
 class ConnectionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     websocket_url: SecureWebSocketUrl
     open_timeout_seconds: PositiveSeconds
+    close_timeout_seconds: PositiveSeconds
     heartbeat_interval_seconds: PositiveSeconds
     receive_timeout_seconds: PositiveSeconds
 

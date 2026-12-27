@@ -61,6 +61,7 @@ async def open_subscribed_connection(
     async with connect(
         settings.websocket_url,
         open_timeout=settings.open_timeout_seconds,
+        close_timeout=settings.close_timeout_seconds,
         ping_interval=None,
     ) as websocket:
         connection = ExchangeConnection(websocket, settings)
