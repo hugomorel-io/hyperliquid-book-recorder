@@ -10,6 +10,7 @@ from websockets.exceptions import ConnectionClosed
 from hyperliquid_book_recorder.connection import (
     ExchangeConnection,
     UnexpectedBinaryFrameError,
+    l2_subscription_for,
     open_subscribed_connection,
     subscriptions_for,
 )
@@ -70,6 +71,18 @@ def test_opening_a_connection_sends_one_documented_request_per_subscription() ->
         '{"method":"subscribe","subscription":{"type":"l2Book","coin":"BTC"}}',
         '{"method":"subscribe","subscription":{"type":"l2Book","coin":"ETH","fast":true}}',
         '{"method":"subscribe","subscription":{"type":"trades","coin":"BTC"}}',
+    ]
+
+
+def test_resubscribing_unsubscribes_then_subscribes_again() -> None:
+    async def scenario() -> list[str]:
+        async with connection_to_local_server(echo_every_frame) as connection:
+            await connection.resubscribe(l2_subscription_for(Coin("BTC")))
+            return [await connection.receive() for _ in range(2)]
+
+    assert asyncio.run(scenario()) == [
+        '{"method":"unsubscribe","subscription":{"type":"l2","c":"BTC"}}',
+        '{"method":"subscribe","subscription":{"type":"l2","c":"BTC"}}',
     ]
 
 

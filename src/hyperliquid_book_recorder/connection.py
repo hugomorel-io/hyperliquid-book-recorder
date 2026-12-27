@@ -6,6 +6,7 @@ import msgspec
 from websockets.asyncio.client import ClientConnection, connect
 
 from hyperliquid_book_recorder.messages import (
+    Coin,
     L2BookSubscription,
     L2Subscription,
     Method,
@@ -30,6 +31,10 @@ class ExchangeConnection:
     async def subscribe(self, subscriptions: Iterable[Subscription]) -> None:
         for subscription in subscriptions:
             await self._send(SubscriptionRequest(Method.SUBSCRIBE, subscription))
+
+    async def resubscribe(self, subscription: Subscription) -> None:
+        await self._send(SubscriptionRequest(Method.UNSUBSCRIBE, subscription))
+        await self._send(SubscriptionRequest(Method.SUBSCRIBE, subscription))
 
     async def send_heartbeats(self) -> None:
         while True:
@@ -63,13 +68,17 @@ async def open_subscribed_connection(
         yield connection
 
 
+def l2_subscription_for(coin: Coin) -> L2Subscription:
+    return L2Subscription(coin)
+
+
 def subscriptions_for(settings: SubscriptionSettings) -> tuple[Subscription, ...]:
     fast_l2_book = True if settings.request_fast_l2_book else None
     return tuple(
         subscription
         for coin in settings.coins
         for subscription in (
-            L2Subscription(coin),
+            l2_subscription_for(coin),
             L2BookSubscription(coin, fast=fast_l2_book),
             TradesSubscription(coin),
         )
