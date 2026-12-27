@@ -1,3 +1,34 @@
-[exchange]
+[connection]
 websocket_url = "wss://api.hyperliquid.xyz/ws"
+open_timeout_seconds = 10.0
+# The exchange closes a connection it has not written to for 60 seconds.
+heartbeat_interval_seconds = 20.0
+receive_timeout_seconds = 45.0
+
+[subscriptions]
 coins = ["BTC", "ETH"]
+# Undocumented l2Book flag: snapshots arrive about every 0.5 s instead of every 18 s.
+request_fast_l2_book = false
+
+[reconnect]
+initial_delay_seconds = 1.0
+maximum_delay_seconds = 30.0
+delay_multiplier = 2.0
+# Each delay is shortened by a random share of up to this fraction.
+jitter_fraction = 0.25
+# A connection that lasted this long resets the count of consecutive failures.
+stable_connection_seconds = 60.0
+maximum_consecutive_failures = 20
+
+[storage]
+directory = "recordings"
+rotation_period_seconds = 3600.0
+compression_level = 3
+
+[recorder]
+# A crash loses at most the messages received during one flush interval.
+flush_interval_seconds = 1.0
+maximum_pending_records = 100000
+
+[logging]
+level = "INFO"

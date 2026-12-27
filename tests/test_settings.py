@@ -8,17 +8,19 @@ from hyperliquid_book_recorder.settings import load_settings
 DEFAULT_SETTINGS_PATH = Path(__file__).parent.parent / "config" / "default.toml"
 
 
-def write_settings(directory: Path, content: str) -> Path:
+def default_settings_with(directory: Path, default_line: str, replacement_line: str) -> Path:
+    default_content = DEFAULT_SETTINGS_PATH.read_text()
+    assert default_content.count(default_line) == 1
     settings_path = directory / "settings.toml"
-    settings_path.write_text(content)
+    settings_path.write_text(default_content.replace(default_line, replacement_line))
     return settings_path
 
 
 def test_shipped_default_settings_are_valid() -> None:
     settings = load_settings(DEFAULT_SETTINGS_PATH)
 
-    assert settings.exchange.websocket_url.startswith("wss://")
-    assert len(settings.exchange.coins) > 0
+    assert settings.connection.websocket_url.startswith("wss://")
+    assert len(settings.subscriptions.coins) > 0
 
 
 def test_loaded_settings_cannot_be_modified() -> None:
@@ -26,48 +28,56 @@ def test_loaded_settings_cannot_be_modified() -> None:
 
     setting_name = "coins"
     with pytest.raises(AttributeError):
-        setattr(settings.exchange, setting_name, ())
+        setattr(settings.subscriptions, setting_name, ())
 
 
 def test_unknown_setting_is_rejected(tmp_path: Path) -> None:
-    settings_path = write_settings(
-        tmp_path,
-        '[exchange]\nwebsocket_url = "wss://example.test/ws"\ncoins = ["BTC"]\ncoin = "ETH"\n',
+    settings_path = default_settings_with(
+        tmp_path, 'directory = "recordings"', 'directory = "recordings"\nfolder = "elsewhere"'
     )
 
-    with pytest.raises(msgspec.ValidationError, match="unknown field `coin`"):
+    with pytest.raises(msgspec.ValidationError, match="unknown field `folder`"):
         load_settings(settings_path)
 
 
 def test_missing_setting_is_rejected(tmp_path: Path) -> None:
-    settings_path = write_settings(tmp_path, '[exchange]\ncoins = ["BTC"]\n')
+    settings_path = default_settings_with(tmp_path, "compression_level = 3", "")
 
-    with pytest.raises(msgspec.ValidationError, match="websocket_url"):
+    with pytest.raises(msgspec.ValidationError, match="compression_level"):
         load_settings(settings_path)
 
 
-def test_unencrypted_websocket_url_is_rejected(tmp_path: Path) -> None:
-    settings_path = write_settings(
-        tmp_path, '[exchange]\nwebsocket_url = "ws://example.test/ws"\ncoins = ["BTC"]\n'
-    )
+@pytest.mark.parametrize(
+    ("default_line", "invalid_line", "expected_error"),
+    [
+        (
+            'websocket_url = "wss://api.hyperliquid.xyz/ws"',
+            'websocket_url = "ws://api.hyperliquid.xyz/ws"',
+            "websocket_url",
+        ),
+        ('coins = ["BTC", "ETH"]', "coins = []", "coins"),
+        ('coins = ["BTC", "ETH"]', 'coins = ["BTC", "BTC"]', "coins must be unique"),
+        (
+            "heartbeat_interval_seconds = 20.0",
+            "heartbeat_interval_seconds = 45.0",
+            "heartbeat_interval_seconds must be below receive_timeout_seconds",
+        ),
+        (
+            "initial_delay_seconds = 1.0",
+            "initial_delay_seconds = 31.0",
+            "initial_delay_seconds must not exceed maximum_delay_seconds",
+        ),
+        ("jitter_fraction = 0.25", "jitter_fraction = 1.5", "jitter_fraction"),
+        ("flush_interval_seconds = 1.0", "flush_interval_seconds = 0.0", "flush_interval_seconds"),
+        ("maximum_pending_records = 100000", "maximum_pending_records = 0", "maximum_pending"),
+        ("rotation_period_seconds = 3600.0", "rotation_period_seconds = 0.5", "rotation_period"),
+        ('level = "INFO"', 'level = "LOUD"', "level"),
+    ],
+)
+def test_invalid_setting_is_rejected(
+    tmp_path: Path, default_line: str, invalid_line: str, expected_error: str
+) -> None:
+    settings_path = default_settings_with(tmp_path, default_line, invalid_line)
 
-    with pytest.raises(msgspec.ValidationError, match="websocket_url"):
-        load_settings(settings_path)
-
-
-def test_empty_coin_list_is_rejected(tmp_path: Path) -> None:
-    settings_path = write_settings(
-        tmp_path, '[exchange]\nwebsocket_url = "wss://example.test/ws"\ncoins = []\n'
-    )
-
-    with pytest.raises(msgspec.ValidationError, match="coins"):
-        load_settings(settings_path)
-
-
-def test_duplicate_coins_are_rejected(tmp_path: Path) -> None:
-    settings_path = write_settings(
-        tmp_path, '[exchange]\nwebsocket_url = "wss://example.test/ws"\ncoins = ["BTC", "BTC"]\n'
-    )
-
-    with pytest.raises(msgspec.ValidationError, match="coins must be unique"):
+    with pytest.raises(msgspec.ValidationError, match=expected_error):
         load_settings(settings_path)

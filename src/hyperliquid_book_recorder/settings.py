@@ -1,3 +1,4 @@
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -6,20 +7,74 @@ import msgspec
 from hyperliquid_book_recorder.messages import Coin
 
 type SecureWebSocketUrl = Annotated[str, msgspec.Meta(pattern=r"^wss://\S+$")]
+type NonEmptyText = Annotated[str, msgspec.Meta(min_length=1)]
 type NonEmptyCoin = Annotated[Coin, msgspec.Meta(min_length=1)]
+type PositiveSeconds = Annotated[float, msgspec.Meta(gt=0)]
+type PositiveCount = Annotated[int, msgspec.Meta(gt=0)]
 
 
-class ExchangeSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class LogLevel(StrEnum):
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+
+
+class ConnectionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     websocket_url: SecureWebSocketUrl
+    open_timeout_seconds: PositiveSeconds
+    heartbeat_interval_seconds: PositiveSeconds
+    receive_timeout_seconds: PositiveSeconds
+
+    def __post_init__(self) -> None:
+        if self.heartbeat_interval_seconds >= self.receive_timeout_seconds:
+            raise ValueError("heartbeat_interval_seconds must be below receive_timeout_seconds")
+
+
+class SubscriptionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     coins: Annotated[tuple[NonEmptyCoin, ...], msgspec.Meta(min_length=1)]
+    request_fast_l2_book: bool
 
     def __post_init__(self) -> None:
         if len(set(self.coins)) != len(self.coins):
             raise ValueError(f"coins must be unique, got {list(self.coins)}")
 
 
+class ReconnectSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    initial_delay_seconds: PositiveSeconds
+    maximum_delay_seconds: PositiveSeconds
+    delay_multiplier: Annotated[float, msgspec.Meta(ge=1)]
+    jitter_fraction: Annotated[float, msgspec.Meta(ge=0, le=1)]
+    stable_connection_seconds: PositiveSeconds
+    maximum_consecutive_failures: Annotated[int, msgspec.Meta(gt=0, le=1000)]
+
+    def __post_init__(self) -> None:
+        if self.initial_delay_seconds > self.maximum_delay_seconds:
+            raise ValueError("initial_delay_seconds must not exceed maximum_delay_seconds")
+
+
+class StorageSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    directory: NonEmptyText
+    rotation_period_seconds: Annotated[float, msgspec.Meta(ge=1)]
+    compression_level: Annotated[int, msgspec.Meta(ge=1, le=22)]
+
+
+class RecorderSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    flush_interval_seconds: PositiveSeconds
+    maximum_pending_records: PositiveCount
+
+
+class LoggingSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    level: LogLevel
+
+
 class Settings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
-    exchange: ExchangeSettings
+    connection: ConnectionSettings
+    subscriptions: SubscriptionSettings
+    reconnect: ReconnectSettings
+    storage: StorageSettings
+    recorder: RecorderSettings
+    logging: LoggingSettings
 
 
 def load_settings(settings_path: Path) -> Settings:
