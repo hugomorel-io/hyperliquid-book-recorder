@@ -172,6 +172,7 @@ async def record_until_stopped(recorder: Recorder, stop_requested: asyncio.Event
     stop_request = asyncio.create_task(stop_requested.wait())
     await asyncio.wait({recording, stop_request}, return_when=asyncio.FIRST_COMPLETED)
     stop_request.cancel()
+    logger.info("stopping: writing pending records and closing the recording")
     # Cancelling lets every context manager inside the recording flush and close before the
     # task ends, so a requested stop finishes without an exception to catch.
     recording.cancel()
