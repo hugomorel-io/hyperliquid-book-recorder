@@ -13,3 +13,13 @@ read on 2026-12-28.
 | `empty_books.jsonl` | Snapshots for `@867` (`SPOT:ZEC1/USDC`, no bids) and `@218` (`SPOT:REX/USDC`, no bids and no asks). |
 | `subscription_errors.jsonl` | The exchange's replies to a duplicate subscribe, to an unsubscribe without a subscription, and to a valid unsubscribe. |
 | `fast_l2_book.jsonl` | The acknowledgement and first snapshot of an `l2Book` subscription for `@255` sent with the undocumented `"fast": true`: the snapshot has an extra `fast` field and only 5 levels per side. The recorder never requests it. |
+
+# Captured exchange metadata
+
+Answers of `https://api.hyperliquid.xyz/info` on 2026-12-28, unedited and compressed with
+zstd (`zstd -dc` shows them).
+
+| File | Contents |
+|---|---|
+| `perpetuals_metadata.json.zst` | Answer to `{"type":"meta"}`: 235 perpetuals, 58 of them delisted, and the collateral token. |
+| `spot_metadata.json.zst` | Answer to `{"type":"spotMeta"}`: 528 tokens and 363 spot pairs. |
