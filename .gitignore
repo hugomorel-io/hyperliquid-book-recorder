@@ -11,3 +11,5 @@ dist/
 recordings/
 *.zst
 !tests/fixtures/**/*.zst
+
+.idea/
