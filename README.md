@@ -63,6 +63,10 @@ The exchange has no spot asset called BTC: spot bitcoin is listed as `UBTC/USDC`
 `[[instrument_map]]` entries of the settings translate an internal name such as
 `SPOT:BTC/USDC` into the exchange's name before the lookup.
 
+Other Python code can read a recording as market events. `MarketEventFeed` in
+`market_events.py` takes the records of a recording one at a time and returns what each
+one changed: an updated book, a discarded book, or the trades received.
+
 Run every check (format, lint, types, tests):
 
 ```
