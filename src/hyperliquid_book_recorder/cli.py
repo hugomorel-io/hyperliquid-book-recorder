@@ -6,9 +6,10 @@ import sys
 from enum import StrEnum
 from pathlib import Path
 
+from hyperliquid_book_recorder.book_display import RecordingWithBookDisplay
 from hyperliquid_book_recorder.clock import SystemClock
 from hyperliquid_book_recorder.pipeline import build_timed_pipeline
-from hyperliquid_book_recorder.recorder import build_recorder, record_until_stopped
+from hyperliquid_book_recorder.recorder import Recording, build_recorder, record_until_stopped
 from hyperliquid_book_recorder.replay import format_replay_result, replay_recording
 from hyperliquid_book_recorder.settings import Settings, load_settings
 
@@ -25,6 +26,7 @@ class _Arguments(argparse.Namespace):
     command: Command
     settings_path: Path
     recording_directory: Path | None
+    show_books: bool
 
 
 def main() -> None:
@@ -33,7 +35,8 @@ def main() -> None:
     logging.basicConfig(level=settings.logging.level.value, format=LOG_FORMAT)
     match arguments.command:
         case Command.RECORD:
-            asyncio.run(_record_until_interrupted(settings))
+            recording = _recording(settings, show_books=arguments.show_books)
+            asyncio.run(_record_until_interrupted(recording))
         case Command.REPLAY:
             recording_directory = arguments.recording_directory or Path(settings.storage.directory)
             sys.stdout.write(_replay(settings, recording_directory) + "\n")
@@ -46,6 +49,11 @@ def _parse_arguments() -> _Arguments:
     commands = parser.add_subparsers(dest="command", required=True)
     record = commands.add_parser(
         Command.RECORD.value, help="record market data until interrupted with Ctrl+C"
+    )
+    record.add_argument(
+        "--show-books",
+        action="store_true",
+        help="show the maintained books in the terminal while recording",
     )
     replay = commands.add_parser(
         Command.REPLAY.value, help="rebuild and verify the books of a recording, then report"
@@ -68,9 +76,18 @@ def _replay(settings: Settings, recording_directory: Path) -> str:
     return format_replay_result(replay_recording(recording_directory, pipeline))
 
 
-async def _record_until_interrupted(settings: Settings) -> None:
+def _recording(settings: Settings, *, show_books: bool) -> Recording:
+    recorder = build_recorder(settings)
+    if not show_books:
+        return recorder
+    return RecordingWithBookDisplay(
+        recorder, settings.subscriptions.coins, settings.display, sys.stdout
+    )
+
+
+async def _record_until_interrupted(recording: Recording) -> None:
     stop_requested = asyncio.Event()
     event_loop = asyncio.get_running_loop()
     for stop_signal in STOP_SIGNALS:
         event_loop.add_signal_handler(stop_signal, stop_requested.set)
-    await record_until_stopped(build_recorder(settings), stop_requested)
+    await record_until_stopped(recording, stop_requested)
