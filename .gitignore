@@ -13,3 +13,4 @@ recordings/
 !tests/fixtures/**/*.zst
 
 .idea/
+*.log
