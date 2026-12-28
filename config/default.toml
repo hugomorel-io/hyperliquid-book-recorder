@@ -9,9 +9,19 @@ receive_timeout_seconds = 45.0
 
 # Each instrument is written KIND:BASE/QUOTE with KIND either PERP or SPOT. At startup it
 # is looked up in the exchange's metadata, which gives the identifier to subscribe with.
-# Spot bitcoin is SPOT:UBTC/USDC; the exchange has no spot asset called BTC.
 [subscriptions]
 instruments = ["PERP:BTC/USDC", "PERP:ETH/USDC"]
+
+# Internal names that differ from the exchange's. An instrument that is not in this map is
+# looked up under its own name. The exchange has no spot asset called BTC or ETH: UBTC and
+# UETH are its names for bitcoin and ether bridged by Unit.
+[[instrument_map]]
+internal = "SPOT:BTC/USDC"
+exchange = "SPOT:UBTC/USDC"
+
+[[instrument_map]]
+internal = "SPOT:ETH/USDC"
+exchange = "SPOT:UETH/USDC"
 
 [metadata]
 info_url = "https://api.hyperliquid.xyz/info"

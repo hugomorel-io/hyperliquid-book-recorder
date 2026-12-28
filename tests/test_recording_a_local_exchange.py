@@ -61,6 +61,7 @@ def settings_for(port: int, directory: Path) -> Settings:
             receive_timeout_seconds=5.0,
         ),
         subscriptions=SubscriptionSettings(instruments=("PERP:BTC/USDC",)),
+        instrument_map=(),
         metadata=MetadataSettings("https://127.0.0.1/info", request_timeout_seconds=5.0),
         reconnect=ReconnectSettings(
             initial_delay_seconds=0.01,

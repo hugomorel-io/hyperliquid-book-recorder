@@ -22,6 +22,10 @@ def test_shipped_default_settings_are_valid() -> None:
     assert settings.connection.websocket_url.startswith("wss://")
     assert settings.subscriptions.instruments == ("PERP:BTC/USDC", "PERP:ETH/USDC")
     assert settings.metadata.info_url.startswith("https://")
+    assert [(entry.internal, entry.exchange) for entry in settings.instrument_map] == [
+        ("SPOT:BTC/USDC", "SPOT:UBTC/USDC"),
+        ("SPOT:ETH/USDC", "SPOT:UETH/USDC"),
+    ]
 
 
 def test_loaded_settings_cannot_be_modified() -> None:
@@ -72,6 +76,10 @@ def test_missing_setting_is_rejected(tmp_path: Path) -> None:
             'instruments = ["FUTURE:BTC/USDC"]',
             "is not an instrument",
         ),
+        ('internal = "SPOT:ETH/USDC"', 'internal = "SPOT:BTC/USDC"', "internal name twice"),
+        ('internal = "SPOT:ETH/USDC"', 'internal = "PERP:ETH/USDC"', "not of the same kind"),
+        ('internal = "SPOT:ETH/USDC"', 'internal = "ETH"', "is not an instrument"),
+        ('exchange = "SPOT:UETH/USDC"', 'exchange = "@151"', "is not an instrument"),
         (
             'info_url = "https://api.hyperliquid.xyz/info"',
             'info_url = "http://api.hyperliquid.xyz/info"',

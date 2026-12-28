@@ -9,7 +9,8 @@ from pathlib import Path
 
 from hyperliquid_book_recorder.book_display import RecordingWithBookDisplay
 from hyperliquid_book_recorder.clock import SystemClock
-from hyperliquid_book_recorder.exchange_metadata import ResolvedInstrument, resolve_instruments
+from hyperliquid_book_recorder.exchange_metadata import MetadataInstrumentService
+from hyperliquid_book_recorder.instruments import ResolvedInstrument, resolve_instruments
 from hyperliquid_book_recorder.metadata_client import fetch_exchange_metadata, post_json_over_http
 from hyperliquid_book_recorder.pipeline import build_timed_pipeline
 from hyperliquid_book_recorder.recorder import Recording, build_recorder, record_until_stopped
@@ -84,9 +85,15 @@ def _replay(settings: Settings, recording_directory: Path) -> str:
 
 def _resolved_instruments(settings: Settings) -> tuple[ResolvedInstrument, ...]:
     metadata = fetch_exchange_metadata(settings.metadata, post_json_over_http)
-    instruments = resolve_instruments(settings.subscriptions.instruments, metadata)
+    instrument_service = MetadataInstrumentService(metadata, settings.instrument_map)
+    instruments = resolve_instruments(settings.subscriptions.instruments, instrument_service)
     for resolved in instruments:
-        logger.info("recording %s, exchange coin %s", resolved.instrument, resolved.exchange_coin)
+        logger.info(
+            "recording %s: %s on the exchange, coin %s",
+            resolved.instrument,
+            resolved.exchange_instrument,
+            resolved.exchange_coin,
+        )
     return instruments
 
 

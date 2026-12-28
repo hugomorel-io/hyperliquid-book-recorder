@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from captured_metadata import CAPTURED_METADATA
 
@@ -5,22 +7,34 @@ from hyperliquid_book_recorder.exchange_metadata import (
     AmbiguousInstrumentError,
     ExchangeMetadata,
     InconsistentExchangeMetadataError,
+    MetadataInstrumentService,
     PerpetualAsset,
     PerpetualsMetadata,
-    ResolvedInstrument,
     SpotMetadata,
     SpotPair,
     SpotToken,
     UnknownInstrumentError,
-    resolve_instrument,
+)
+from hyperliquid_book_recorder.instruments import (
+    ResolvedInstrument,
+    parse_instrument,
     resolve_instruments,
 )
-from hyperliquid_book_recorder.instruments import parse_instrument
 from hyperliquid_book_recorder.messages import Coin
+from hyperliquid_book_recorder.settings import InstrumentMapEntrySettings, load_settings
+
+SPOT_BITCOIN_UNDER_ITS_INTERNAL_NAME = InstrumentMapEntrySettings(
+    internal="SPOT:BTC/USDC", exchange="SPOT:UBTC/USDC"
+)
 
 
-def exchange_coin_of(instrument: str, metadata: ExchangeMetadata = CAPTURED_METADATA) -> Coin:
-    return resolve_instrument(parse_instrument(instrument), metadata).exchange_coin
+def exchange_coin_of(
+    instrument: str,
+    metadata: ExchangeMetadata = CAPTURED_METADATA,
+    *instrument_map: InstrumentMapEntrySettings,
+) -> Coin:
+    instrument_service = MetadataInstrumentService(metadata, instrument_map)
+    return instrument_service.resolve(parse_instrument(instrument)).exchange_coin
 
 
 @pytest.mark.parametrize(
@@ -50,9 +64,36 @@ def test_the_one_spot_pair_the_exchange_names_keeps_its_name() -> None:
     assert exchange_coin_of("SPOT:PURR/USDC") == "PURR/USDC"
 
 
-def test_spot_bitcoin_does_not_exist_under_the_name_of_the_perpetual() -> None:
+def test_spot_bitcoin_does_not_exist_on_the_exchange_under_the_name_of_the_perpetual() -> None:
     with pytest.raises(UnknownInstrumentError, match="SPOT:BTC/USDC is not listed"):
         exchange_coin_of("SPOT:BTC/USDC")
+
+
+def test_internal_name_is_resolved_through_the_instrument_map() -> None:
+    instrument_service = MetadataInstrumentService(
+        CAPTURED_METADATA, [SPOT_BITCOIN_UNDER_ITS_INTERNAL_NAME]
+    )
+
+    assert instrument_service.resolve(parse_instrument("SPOT:BTC/USDC")) == ResolvedInstrument(
+        instrument=parse_instrument("SPOT:BTC/USDC"),
+        exchange_instrument=parse_instrument("SPOT:UBTC/USDC"),
+        exchange_coin=Coin("@142"),
+    )
+
+
+def test_instrument_absent_from_the_map_is_looked_up_under_its_own_name() -> None:
+    coin = exchange_coin_of(
+        "PERP:BTC/USDC", CAPTURED_METADATA, SPOT_BITCOIN_UNDER_ITS_INTERNAL_NAME
+    )
+
+    assert coin == "BTC"
+
+
+def test_internal_name_mapped_to_an_instrument_the_exchange_does_not_list_is_rejected() -> None:
+    wrong_entry = InstrumentMapEntrySettings(internal="SPOT:BTC/USDC", exchange="SPOT:WBTC/USDC")
+
+    with pytest.raises(UnknownInstrumentError, match="SPOT:WBTC/USDC is not listed"):
+        exchange_coin_of("SPOT:BTC/USDC", CAPTURED_METADATA, wrong_entry)
 
 
 @pytest.mark.parametrize(
@@ -99,9 +140,32 @@ def test_collateral_token_missing_from_the_spot_tokens_is_reported() -> None:
 
 
 def test_configured_instruments_are_resolved_in_their_order() -> None:
-    resolved = resolve_instruments(["SPOT:UBTC/USDC", "PERP:BTC/USDC"], CAPTURED_METADATA)
-
-    assert resolved == (
-        ResolvedInstrument(parse_instrument("SPOT:UBTC/USDC"), Coin("@142")),
-        ResolvedInstrument(parse_instrument("PERP:BTC/USDC"), Coin("BTC")),
+    instrument_service = MetadataInstrumentService(
+        CAPTURED_METADATA, [SPOT_BITCOIN_UNDER_ITS_INTERNAL_NAME]
     )
+
+    resolved = resolve_instruments(["SPOT:BTC/USDC", "PERP:BTC/USDC"], instrument_service)
+
+    assert [(str(each.instrument), each.exchange_coin) for each in resolved] == [
+        ("SPOT:BTC/USDC", "@142"),
+        ("PERP:BTC/USDC", "BTC"),
+    ]
+
+
+def test_instrument_map_of_the_default_settings_resolves_against_the_captured_metadata() -> None:
+    default_settings = load_settings(Path(__file__).parent.parent / "config" / "default.toml")
+    instrument_service = MetadataInstrumentService(
+        CAPTURED_METADATA, default_settings.instrument_map
+    )
+
+    resolved = resolve_instruments(
+        [*default_settings.subscriptions.instruments, "SPOT:BTC/USDC", "SPOT:ETH/USDC"],
+        instrument_service,
+    )
+
+    assert [(str(each.instrument), each.exchange_coin) for each in resolved] == [
+        ("PERP:BTC/USDC", "BTC"),
+        ("PERP:ETH/USDC", "ETH"),
+        ("SPOT:BTC/USDC", "@142"),
+        ("SPOT:ETH/USDC", "@151"),
+    ]

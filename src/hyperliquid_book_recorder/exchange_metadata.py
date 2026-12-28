@@ -3,8 +3,14 @@ from dataclasses import dataclass
 
 import msgspec
 
-from hyperliquid_book_recorder.instruments import Instrument, InstrumentKind, parse_instrument
+from hyperliquid_book_recorder.instruments import (
+    Instrument,
+    InstrumentKind,
+    ResolvedInstrument,
+    parse_instrument,
+)
 from hyperliquid_book_recorder.messages import Coin
+from hyperliquid_book_recorder.settings import InstrumentMapEntrySettings
 
 # Only the fields that identify an instrument are read, and unknown ones are accepted: the
 # exchange adds optional fields to its metadata, some present on a few entries only.
@@ -41,12 +47,6 @@ class ExchangeMetadata:
     spot: SpotMetadata
 
 
-@dataclass(frozen=True, slots=True)
-class ResolvedInstrument:
-    instrument: Instrument
-    exchange_coin: Coin
-
-
 class UnknownInstrumentError(LookupError):
     pass
 
@@ -59,20 +59,29 @@ class InconsistentExchangeMetadataError(ValueError):
     pass
 
 
-def resolve_instruments(
-    instruments: Sequence[str], metadata: ExchangeMetadata
-) -> tuple[ResolvedInstrument, ...]:
-    return tuple(
-        resolve_instrument(parse_instrument(instrument), metadata) for instrument in instruments
-    )
+class MetadataInstrumentService:
+    def __init__(
+        self, metadata: ExchangeMetadata, instrument_map: Sequence[InstrumentMapEntrySettings]
+    ) -> None:
+        self._metadata = metadata
+        self._exchange_instruments = {
+            parse_instrument(entry.internal): parse_instrument(entry.exchange)
+            for entry in instrument_map
+        }
+
+    def resolve(self, instrument: Instrument) -> ResolvedInstrument:
+        exchange_instrument = self._exchange_instruments.get(instrument, instrument)
+        return ResolvedInstrument(
+            instrument, exchange_instrument, exchange_coin_of(exchange_instrument, self._metadata)
+        )
 
 
-def resolve_instrument(instrument: Instrument, metadata: ExchangeMetadata) -> ResolvedInstrument:
-    match instrument.kind:
+def exchange_coin_of(exchange_instrument: Instrument, metadata: ExchangeMetadata) -> Coin:
+    match exchange_instrument.kind:
         case InstrumentKind.PERP:
-            return ResolvedInstrument(instrument, _perpetual_coin(instrument, metadata))
+            return _perpetual_coin(exchange_instrument, metadata)
         case InstrumentKind.SPOT:
-            return ResolvedInstrument(instrument, _spot_coin(instrument, metadata.spot))
+            return _spot_coin(exchange_instrument, metadata.spot)
 
 
 def _perpetual_coin(instrument: Instrument, metadata: ExchangeMetadata) -> Coin:

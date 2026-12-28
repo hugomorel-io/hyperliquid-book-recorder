@@ -5,8 +5,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol, TextIO
 
-from hyperliquid_book_recorder.exchange_metadata import ResolvedInstrument
-from hyperliquid_book_recorder.instruments import Instrument
+from hyperliquid_book_recorder.instruments import Instrument, ResolvedInstrument
 from hyperliquid_book_recorder.messages import Coin, ExchangeTimeMilliseconds
 from hyperliquid_book_recorder.order_book import Level, OrderBook
 from hyperliquid_book_recorder.settings import DisplaySettings

@@ -42,6 +42,15 @@ class SubscriptionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=Tr
             raise ValueError(f"instruments must be unique, got {list(self.instruments)}")
 
 
+class InstrumentMapEntrySettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    internal: str
+    exchange: str
+
+    def __post_init__(self) -> None:
+        if parse_instrument(self.internal).kind != parse_instrument(self.exchange).kind:
+            raise ValueError(f"{self.internal} and {self.exchange} are not of the same kind")
+
+
 class MetadataSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     info_url: SecureHttpUrl
     request_timeout_seconds: PositiveSeconds
@@ -90,6 +99,7 @@ class LoggingSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 class Settings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     connection: ConnectionSettings
     subscriptions: SubscriptionSettings
+    instrument_map: tuple[InstrumentMapEntrySettings, ...]
     metadata: MetadataSettings
     reconnect: ReconnectSettings
     verification: VerificationSettings
@@ -97,6 +107,11 @@ class Settings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     recorder: RecorderSettings
     display: DisplaySettings
     logging: LoggingSettings
+
+    def __post_init__(self) -> None:
+        internal_names = [entry.internal for entry in self.instrument_map]
+        if len(set(internal_names)) != len(internal_names):
+            raise ValueError(f"instrument_map lists an internal name twice: {internal_names}")
 
 
 def load_settings(settings_path: Path) -> Settings:

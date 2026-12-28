@@ -14,8 +14,12 @@ from hyperliquid_book_recorder.book_display import (
     format_books,
     terminal_frame,
 )
-from hyperliquid_book_recorder.exchange_metadata import ResolvedInstrument, resolve_instruments
-from hyperliquid_book_recorder.instruments import parse_instrument
+from hyperliquid_book_recorder.exchange_metadata import MetadataInstrumentService
+from hyperliquid_book_recorder.instruments import (
+    ResolvedInstrument,
+    parse_instrument,
+    resolve_instruments,
+)
 from hyperliquid_book_recorder.messages import Coin
 from hyperliquid_book_recorder.order_book import OrderBook
 from hyperliquid_book_recorder.pipeline import TimedPipeline, build_timed_pipeline
@@ -28,9 +32,12 @@ from hyperliquid_book_recorder.statistics import FeedCounts, FeedStatistics, for
     SPOT_PAIR_WITH_ONLY_ASKS,
     SPOT_PAIR_WITH_AN_EMPTY_BOOK,
 ) = resolve_instruments(
-    ["PERP:BTC/USDC", "PERP:ETH/USDC", "SPOT:ZEC1/USDC", "SPOT:REX/USDC"], CAPTURED_METADATA
+    ["PERP:BTC/USDC", "PERP:ETH/USDC", "SPOT:ZEC1/USDC", "SPOT:REX/USDC"],
+    MetadataInstrumentService(CAPTURED_METADATA, instrument_map=()),
 )
-TEST_INSTRUMENT = ResolvedInstrument(parse_instrument("PERP:TEST/USDC"), COIN)
+TEST_INSTRUMENT = ResolvedInstrument(
+    parse_instrument("PERP:TEST/USDC"), parse_instrument("PERP:TEST/USDC"), COIN
+)
 DISPLAY_SETTINGS = DisplaySettings(
     refresh_interval_seconds=0.001, levels_per_side=5, column_width=14
 )
