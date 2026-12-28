@@ -56,6 +56,9 @@ example `PERP:BTC/USDC`. At startup the recorder reads the exchange's public met
 looks each instrument up there to get the identifier it subscribes with; an instrument
 the exchange does not list stops it with an error.
 
+Every recording file starts with the instruments it holds, each with its name on the
+exchange and its identifier, and `replay` prints them.
+
 The exchange has no spot asset called BTC: spot bitcoin is listed as `UBTC/USDC`. The
 `[[instrument_map]]` entries of the settings translate an internal name such as
 `SPOT:BTC/USDC` into the exchange's name before the lookup.
