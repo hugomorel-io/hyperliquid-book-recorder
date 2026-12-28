@@ -71,6 +71,9 @@ def test_missing_setting_is_rejected(tmp_path: Path) -> None:
         ("flush_interval_seconds = 1.0", "flush_interval_seconds = 0.0", "flush_interval_seconds"),
         ("maximum_pending_records = 100000", "maximum_pending_records = 0", "maximum_pending"),
         ("rotation_period_seconds = 3600.0", "rotation_period_seconds = 0.5", "rotation_period"),
+        ("refresh_interval_seconds = 0.5", "refresh_interval_seconds = 0.0", "refresh_interval"),
+        ("levels_per_side = 5", "levels_per_side = 0", "levels_per_side"),
+        ("column_width = 14", "column_width = 0", "column_width"),
         ('level = "INFO"', 'level = "LOUD"', "level"),
     ],
 )

@@ -70,6 +70,12 @@ class RecorderSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     status_interval_seconds: PositiveSeconds
 
 
+class DisplaySettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    refresh_interval_seconds: PositiveSeconds
+    levels_per_side: PositiveCount
+    column_width: PositiveCount
+
+
 class LoggingSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     level: LogLevel
 
@@ -81,6 +87,7 @@ class Settings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     verification: VerificationSettings
     storage: StorageSettings
     recorder: RecorderSettings
+    display: DisplaySettings
     logging: LoggingSettings
 
 

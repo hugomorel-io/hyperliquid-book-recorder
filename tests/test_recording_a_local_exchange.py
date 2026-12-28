@@ -14,6 +14,7 @@ from hyperliquid_book_recorder.records import (
 )
 from hyperliquid_book_recorder.settings import (
     ConnectionSettings,
+    DisplaySettings,
     LoggingSettings,
     LogLevel,
     ReconnectSettings,
@@ -74,6 +75,7 @@ def settings_for(port: int, directory: Path) -> Settings:
         recorder=RecorderSettings(
             FLUSH_INTERVAL_SECONDS, maximum_pending_records=1000, status_interval_seconds=0.05
         ),
+        display=DisplaySettings(refresh_interval_seconds=0.5, levels_per_side=5, column_width=14),
         logging=LoggingSettings(LogLevel.INFO),
     )
 
