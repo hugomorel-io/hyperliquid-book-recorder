@@ -39,7 +39,7 @@ status_interval_seconds = 60.0
 [display]
 # Used by `record --show-books`. Each coin takes two lines more than its levels.
 refresh_interval_seconds = 0.5
-levels_per_side = 5
+levels_per_side = 15
 column_width = 14
 
 [logging]
