@@ -51,10 +51,12 @@ uv run hyperliquid-book-recorder replay --settings config/default.toml
 
 Instruments, timeouts, file rotation and display depth are set in `config/default.toml`.
 
-An instrument is written `KIND:BASE/QUOTE`, for example `PERP:BTC/USDC`, and is listed
-with the identifier the exchange uses for it. On Hyperliquid, `BTC` alone is the
-perpetual. Spot bitcoin is a different book, `SPOT:UBTC/USDC`, which the exchange
-identifies as `@142`.
+An instrument is written `KIND:BASE/QUOTE` with `KIND` either `PERP` or `SPOT`, for
+example `PERP:BTC/USDC`. At startup the recorder reads the exchange's public metadata and
+looks each instrument up there to get the identifier it subscribes with; an instrument
+the exchange does not list stops it with an error. On Hyperliquid the perpetual is
+identified as `BTC`. Spot bitcoin is a different book, `SPOT:UBTC/USDC`, identified as
+`@142`; there is no spot asset called BTC.
 
 Run every check (format, lint, types, tests):
 
