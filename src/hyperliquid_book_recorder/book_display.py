@@ -7,7 +7,7 @@ from typing import Protocol, TextIO
 
 from hyperliquid_book_recorder.messages import Coin, ExchangeTimeMilliseconds
 from hyperliquid_book_recorder.order_book import Level, OrderBook
-from hyperliquid_book_recorder.settings import DisplaySettings
+from hyperliquid_book_recorder.settings import DisplaySettings, InstrumentSettings
 from hyperliquid_book_recorder.statistics import FeedCounts, format_status
 
 MILLISECONDS_PER_SECOND = 1_000
@@ -34,14 +34,15 @@ class ObservableRecording(Protocol):
 
 
 def format_books(
-    coins: Sequence[Coin],
+    instruments: Sequence[InstrumentSettings],
     books: Mapping[Coin, OrderBook],
     counts: FeedCounts,
     settings: DisplaySettings,
 ) -> str:
     lines: list[str] = []
-    for coin in coins:
-        lines.extend(_coin_lines(coin, books.get(coin), settings))
+    for instrument_settings in instruments:
+        book = books.get(instrument_settings.exchange_coin)
+        lines.extend(_instrument_lines(instrument_settings.instrument, book, settings))
         lines.append("")
     lines.append(format_status(counts))
     return "\n".join(lines)
@@ -59,18 +60,20 @@ def terminal_frame(text: str) -> str:
     )
 
 
-def _coin_lines(coin: Coin, book: OrderBook | None, settings: DisplaySettings) -> list[str]:
+def _instrument_lines(
+    instrument: str, book: OrderBook | None, settings: DisplaySettings
+) -> list[str]:
     if book is None:
-        return [f"{coin}  waiting for a snapshot"]
+        return [f"{instrument}  waiting for a snapshot"]
     rows = (COLUMN_HEADINGS, *_level_rows(book, settings.levels_per_side))
-    return [_title(book), *(_aligned(row, settings.column_width) for row in rows)]
+    return [_title(instrument, book), *(_aligned(row, settings.column_width) for row in rows)]
 
 
-def _title(book: OrderBook) -> str:
+def _title(instrument: str, book: OrderBook) -> str:
     exchange_time = _exchange_time(book.exchange_time_ms).isoformat(
         sep=" ", timespec="milliseconds"
     )
-    title = f"{book.coin}  {exchange_time}"
+    title = f"{instrument}  {exchange_time}"
     if not (book.bids and book.asks):
         return title
     return f"{title}  spread {book.asks[0].price - book.bids[0].price:f}"
@@ -105,12 +108,12 @@ class RecordingWithBookDisplay:
     def __init__(
         self,
         recording: ObservableRecording,
-        coins: Sequence[Coin],
+        instruments: Sequence[InstrumentSettings],
         settings: DisplaySettings,
         terminal: TextIO,
     ) -> None:
         self._recording = recording
-        self._coins = coins
+        self._instruments = instruments
         self._settings = settings
         self._terminal = terminal
 
@@ -127,7 +130,10 @@ class RecordingWithBookDisplay:
     async def _display_periodically(self) -> None:
         while True:
             books = format_books(
-                self._coins, self._recording.books, self._recording.counts(), self._settings
+                self._instruments,
+                self._recording.books,
+                self._recording.counts(),
+                self._settings,
             )
             self._terminal.write(terminal_frame(books))
             self._terminal.flush()

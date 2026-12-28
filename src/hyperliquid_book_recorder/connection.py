@@ -76,7 +76,9 @@ def l2_subscription_for(coin: Coin) -> L2Subscription:
 def subscriptions_for(settings: SubscriptionSettings) -> tuple[Subscription, ...]:
     return tuple(
         subscription
-        for coin in settings.coins
+        for coin in (
+            instrument_settings.exchange_coin for instrument_settings in settings.instruments
+        )
         for subscription in (
             l2_subscription_for(coin),
             L2BookSubscription(coin),

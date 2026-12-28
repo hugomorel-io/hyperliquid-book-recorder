@@ -15,6 +15,7 @@ from hyperliquid_book_recorder.records import (
 from hyperliquid_book_recorder.settings import (
     ConnectionSettings,
     DisplaySettings,
+    InstrumentSettings,
     LoggingSettings,
     LogLevel,
     ReconnectSettings,
@@ -59,7 +60,9 @@ def settings_for(port: int, directory: Path) -> Settings:
             heartbeat_interval_seconds=0.05,
             receive_timeout_seconds=5.0,
         ),
-        subscriptions=SubscriptionSettings(coins=(Coin("BTC"),)),
+        subscriptions=SubscriptionSettings(
+            instruments=(InstrumentSettings("PERP:BTC/USDC", Coin("BTC")),)
+        ),
         reconnect=ReconnectSettings(
             initial_delay_seconds=0.01,
             maximum_delay_seconds=0.02,

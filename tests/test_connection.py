@@ -21,7 +21,11 @@ from hyperliquid_book_recorder.messages import (
     Subscription,
     TradesSubscription,
 )
-from hyperliquid_book_recorder.settings import ConnectionSettings, SubscriptionSettings
+from hyperliquid_book_recorder.settings import (
+    ConnectionSettings,
+    InstrumentSettings,
+    SubscriptionSettings,
+)
 
 type ServerBehaviour = Callable[[ServerConnection], Awaitable[None]]
 
@@ -168,14 +172,19 @@ def test_connecting_to_a_closed_port_fails_with_an_operating_system_error() -> N
         asyncio.run(scenario())
 
 
-def test_every_coin_is_subscribed_to_l2_l2_book_and_trades() -> None:
-    settings = SubscriptionSettings(coins=(Coin("BTC"), Coin("ETH")))
+def test_every_instrument_is_subscribed_to_l2_l2_book_and_trades_by_its_exchange_coin() -> None:
+    settings = SubscriptionSettings(
+        instruments=(
+            InstrumentSettings("PERP:BTC/USDC", Coin("BTC")),
+            InstrumentSettings("SPOT:UBTC/USDC", Coin("@142")),
+        )
+    )
 
     assert subscriptions_for(settings) == (
         L2Subscription(Coin("BTC")),
         L2BookSubscription(Coin("BTC")),
         TradesSubscription(Coin("BTC")),
-        L2Subscription(Coin("ETH")),
-        L2BookSubscription(Coin("ETH")),
-        TradesSubscription(Coin("ETH")),
+        L2Subscription(Coin("@142")),
+        L2BookSubscription(Coin("@142")),
+        TradesSubscription(Coin("@142")),
     )

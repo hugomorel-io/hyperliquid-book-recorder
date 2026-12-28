@@ -13,6 +13,8 @@ from hyperliquid_book_recorder.recorder import Recording, build_recorder, record
 from hyperliquid_book_recorder.replay import format_replay_result, replay_recording
 from hyperliquid_book_recorder.settings import Settings, load_settings
 
+logger = logging.getLogger(__name__)
+
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
@@ -35,6 +37,12 @@ def main() -> None:
     logging.basicConfig(level=settings.logging.level.value, format=LOG_FORMAT)
     match arguments.command:
         case Command.RECORD:
+            for instrument_settings in settings.subscriptions.instruments:
+                logger.info(
+                    "recording %s, exchange coin %s",
+                    instrument_settings.instrument,
+                    instrument_settings.exchange_coin,
+                )
             recording = _recording(settings, show_books=arguments.show_books)
             asyncio.run(_record_until_interrupted(recording))
         case Command.REPLAY:
@@ -81,7 +89,7 @@ def _recording(settings: Settings, *, show_books: bool) -> Recording:
     if not show_books:
         return recorder
     return RecordingWithBookDisplay(
-        recorder, settings.subscriptions.coins, settings.display, sys.stdout
+        recorder, settings.subscriptions.instruments, settings.display, sys.stdout
     )
 
 

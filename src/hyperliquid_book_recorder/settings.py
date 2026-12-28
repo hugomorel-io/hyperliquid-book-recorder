@@ -4,6 +4,7 @@ from typing import Annotated
 
 import msgspec
 
+from hyperliquid_book_recorder.instruments import check_exchange_coin, parse_instrument
 from hyperliquid_book_recorder.messages import Coin
 
 type SecureWebSocketUrl = Annotated[str, msgspec.Meta(pattern=r"^wss://\S+$")]
@@ -32,12 +33,26 @@ class ConnectionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True
             raise ValueError("heartbeat_interval_seconds must be below receive_timeout_seconds")
 
 
-class SubscriptionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
-    coins: Annotated[tuple[NonEmptyCoin, ...], msgspec.Meta(min_length=1)]
+class InstrumentSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    instrument: NonEmptyText
+    exchange_coin: NonEmptyCoin
 
     def __post_init__(self) -> None:
-        if len(set(self.coins)) != len(self.coins):
-            raise ValueError(f"coins must be unique, got {list(self.coins)}")
+        check_exchange_coin(parse_instrument(self.instrument), self.exchange_coin)
+
+
+class SubscriptionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    instruments: Annotated[tuple[InstrumentSettings, ...], msgspec.Meta(min_length=1)]
+
+    def __post_init__(self) -> None:
+        names = [instrument_settings.instrument for instrument_settings in self.instruments]
+        exchange_coins = [
+            instrument_settings.exchange_coin for instrument_settings in self.instruments
+        ]
+        if len(set(names)) != len(names):
+            raise ValueError(f"instruments must be unique, got {names}")
+        if len(set(exchange_coins)) != len(exchange_coins):
+            raise ValueError(f"exchange coins must be unique, got {exchange_coins}")
 
 
 class ReconnectSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):

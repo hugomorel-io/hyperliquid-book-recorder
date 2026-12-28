@@ -16,12 +16,18 @@ from hyperliquid_book_recorder.book_display import (
 from hyperliquid_book_recorder.messages import Coin
 from hyperliquid_book_recorder.order_book import OrderBook
 from hyperliquid_book_recorder.pipeline import TimedPipeline, build_timed_pipeline
-from hyperliquid_book_recorder.settings import DisplaySettings, VerificationSettings
+from hyperliquid_book_recorder.settings import (
+    DisplaySettings,
+    InstrumentSettings,
+    VerificationSettings,
+)
 from hyperliquid_book_recorder.statistics import FeedCounts, FeedStatistics, format_status
 
-BTC = Coin("BTC")
-ONLY_ASKS_COIN = Coin("@867")
-EMPTY_BOOK_COIN = Coin("@218")
+BTC_PERPETUAL = InstrumentSettings("PERP:BTC/USDC", Coin("BTC"))
+ETH_PERPETUAL = InstrumentSettings("PERP:ETH/USDC", Coin("ETH"))
+SPOT_PAIR_WITH_ONLY_ASKS = InstrumentSettings("SPOT:ZEC1/USDC", Coin("@867"))
+SPOT_PAIR_WITH_AN_EMPTY_BOOK = InstrumentSettings("SPOT:REX/USDC", Coin("@218"))
+TEST_INSTRUMENT = InstrumentSettings("PERP:TEST/USDC", COIN)
 DISPLAY_SETTINGS = DisplaySettings(
     refresh_interval_seconds=0.001, levels_per_side=5, column_width=14
 )
@@ -38,13 +44,15 @@ def pipeline_after(*fixture_names: str) -> TimedPipeline:
 
 
 def displayed_lines(
-    pipeline: TimedPipeline, *coins: Coin, settings: DisplaySettings = DISPLAY_SETTINGS
+    pipeline: TimedPipeline,
+    *instruments: InstrumentSettings,
+    settings: DisplaySettings = DISPLAY_SETTINGS,
 ) -> list[str]:
-    return format_books(coins, pipeline.books, pipeline.counts(), settings).splitlines()
+    return format_books(instruments, pipeline.books, pipeline.counts(), settings).splitlines()
 
 
 def test_first_row_holds_the_best_bid_on_the_left_and_the_best_ask_on_the_right() -> None:
-    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), BTC)
+    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), BTC_PERPETUAL)
 
     assert lines[1].split() == ["bid", "size", "bid", "price", "ask", "price", "ask", "size"]
     assert lines[2].split() == ["1.68528", "49924.0", "49925.0", "10.51683"]
@@ -53,9 +61,9 @@ def test_first_row_holds_the_best_bid_on_the_left_and_the_best_ask_on_the_right(
 def test_rows_follow_the_book_from_the_best_price_outwards() -> None:
     pipeline = pipeline_after("btc_first_messages.jsonl")
 
-    lines = displayed_lines(pipeline, BTC)
+    lines = displayed_lines(pipeline, BTC_PERPETUAL)
 
-    book = pipeline.books[BTC]
+    book = pipeline.books[BTC_PERPETUAL.exchange_coin]
     assert [line.split() for line in lines[2:7]] == [
         [str(bid.size), str(bid.price), str(ask.price), str(ask.size)]
         for bid, ask in zip(book.bids[:5], book.asks[:5], strict=True)
@@ -67,10 +75,12 @@ def test_only_the_configured_number_of_levels_is_shown() -> None:
         refresh_interval_seconds=0.001, levels_per_side=3, column_width=14
     )
 
-    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), BTC, settings=three_levels)
+    lines = displayed_lines(
+        pipeline_after("btc_first_messages.jsonl"), BTC_PERPETUAL, settings=three_levels
+    )
 
     assert [line.split()[:1] for line in lines] == [
-        ["BTC"],
+        ["PERP:BTC/USDC"],
         ["bid"],
         ["1.68528"],
         ["0.17452"],
@@ -80,36 +90,36 @@ def test_only_the_configured_number_of_levels_is_shown() -> None:
     ]
 
 
-def test_title_shows_the_coin_the_exchange_time_and_the_spread() -> None:
-    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), BTC)
+def test_title_shows_the_instrument_the_exchange_time_and_the_spread() -> None:
+    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), BTC_PERPETUAL)
 
-    assert lines[0] == "BTC  2026-12-27 16:57:16.405+00:00  spread 1.0"
+    assert lines[0] == "PERP:BTC/USDC  2026-12-27 16:57:16.405+00:00  spread 1.0"
 
 
 def test_columns_keep_the_same_width_on_every_row() -> None:
-    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), BTC)
+    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), BTC_PERPETUAL)
 
     assert {len(line) for line in lines[1:7]} == {4 * 14 + 3 * len("  ")}
 
 
-def test_coin_without_a_book_is_shown_as_waiting() -> None:
-    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), Coin("ETH"))
+def test_instrument_without_a_book_is_shown_as_waiting() -> None:
+    lines = displayed_lines(pipeline_after("btc_first_messages.jsonl"), ETH_PERPETUAL)
 
-    assert lines[0] == "ETH  waiting for a snapshot"
+    assert lines[0] == "PERP:ETH/USDC  waiting for a snapshot"
 
 
 def test_side_without_levels_is_left_blank_and_no_spread_is_shown() -> None:
-    lines = displayed_lines(pipeline_after("empty_books.jsonl"), ONLY_ASKS_COIN)
+    lines = displayed_lines(pipeline_after("empty_books.jsonl"), SPOT_PAIR_WITH_ONLY_ASKS)
 
-    assert lines[0] == "@867  2026-12-27 17:02:04.765+00:00"
+    assert lines[0] == "SPOT:ZEC1/USDC  2026-12-27 17:02:04.765+00:00"
     assert [line.split() for line in lines[2:4]] == [["450.0", "1.8"], ["850.0", "0.1445"]]
     assert lines[2] == f"{'':>14}  {'':>14}  {'450.0':>14}  {'1.8':>14}"
 
 
 def test_book_without_any_level_shows_only_its_title_and_headings() -> None:
-    lines = displayed_lines(pipeline_after("empty_books.jsonl"), EMPTY_BOOK_COIN)
+    lines = displayed_lines(pipeline_after("empty_books.jsonl"), SPOT_PAIR_WITH_AN_EMPTY_BOOK)
 
-    assert lines[0].startswith("@218  ")
+    assert lines[0].startswith("SPOT:REX/USDC  ")
     assert lines[2] == ""
 
 
@@ -117,7 +127,7 @@ def test_tiny_sizes_are_written_without_an_exponent() -> None:
     book = order_book(bids=(("0.00000123", "0.0000001"),))
 
     lines = format_books(
-        [COIN], {COIN: book}, FeedStatistics().counts(), DISPLAY_SETTINGS
+        [TEST_INSTRUMENT], {COIN: book}, FeedStatistics().counts(), DISPLAY_SETTINGS
     ).splitlines()
 
     assert lines[2].split() == ["0.0000001", "0.00000123"]
@@ -126,7 +136,7 @@ def test_tiny_sizes_are_written_without_an_exponent() -> None:
 def test_last_line_is_the_status_of_the_verification() -> None:
     pipeline = pipeline_after("btc_first_messages.jsonl")
 
-    lines = displayed_lines(pipeline, BTC)
+    lines = displayed_lines(pipeline, BTC_PERPETUAL)
 
     assert lines[-1] == format_status(pipeline.counts())
     assert "matches 2, mismatches 0" in lines[-1]
@@ -162,7 +172,7 @@ class ScriptedRecording:
 def displayed_recording(
     recording: ScriptedRecording, terminal: io.StringIO
 ) -> RecordingWithBookDisplay:
-    return RecordingWithBookDisplay(recording, [COIN], DISPLAY_SETTINGS, terminal)
+    return RecordingWithBookDisplay(recording, [TEST_INSTRUMENT], DISPLAY_SETTINGS, terminal)
 
 
 def frames_written_to(terminal: io.StringIO) -> list[str]:
@@ -190,7 +200,7 @@ def test_display_follows_the_book_while_the_recording_runs() -> None:
 
     frames = asyncio.run(scenario())
 
-    assert frames[0].startswith(f"{COIN}  waiting for a snapshot")
+    assert frames[0].startswith("PERP:TEST/USDC  waiting for a snapshot")
     last_frame_lines = frames[-1].replace(TerminalControl.ERASE_TO_END_OF_LINE, "").splitlines()
     assert last_frame_lines[2].split() == ["1", "99", "101", "2"]
 
