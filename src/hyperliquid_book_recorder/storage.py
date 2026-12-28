@@ -1,5 +1,5 @@
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from compression import zstd
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -14,6 +14,7 @@ from hyperliquid_book_recorder.clock import NANOSECONDS_PER_SECOND, WallTimeNano
 from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionOpened,
+    InstrumentResolved,
     MessageReceived,
     Record,
     local_time_ns,
@@ -62,11 +63,12 @@ class _OpenRecordingFile:
 
 
 class RecordingWriter:
-    def __init__(self, settings: StorageSettings) -> None:
+    def __init__(self, settings: StorageSettings, file_header: Sequence[Record] = ()) -> None:
         self._directory = Path(settings.directory)
         self._rotation_period_ns = int(settings.rotation_period_seconds * NANOSECONDS_PER_SECOND)
         self._compression_level = settings.compression_level
         self._encoder = msgspec.json.Encoder()
+        self._encoded_file_header = [self._encoded(record) for record in file_header]
         self._current_file: _OpenRecordingFile | None = None
 
     def __enter__(self) -> Self:
@@ -83,8 +85,7 @@ class RecordingWriter:
 
     def write(self, records: Iterable[Record]) -> None:
         for record in records:
-            encoded_record = self._encoder.encode(record) + RECORD_SEPARATOR
-            self._file_for(local_time_ns(record)).append(encoded_record)
+            self._file_for(local_time_ns(record)).append(self._encoded(record))
         if self._current_file is not None:
             self._current_file.flush_to_disk()
 
@@ -101,7 +102,14 @@ class RecordingWriter:
             self._compression_level,
             record_time_ns,
         )
+        # The header opens every file, not only the first: after a rotation each file still
+        # says on its own which instruments it holds.
+        for encoded_record in self._encoded_file_header:
+            self._current_file.append(encoded_record)
         return self._current_file
+
+    def _encoded(self, record: Record) -> bytes:
+        return self._encoder.encode(record) + RECORD_SEPARATOR
 
     def _close_current_file(self) -> None:
         if self._current_file is not None:
@@ -131,7 +139,7 @@ def read_recording_file(path: Path) -> RecordingFileContents:
     if decompressor.eof and (unterminated_line or decompressor.unused_data):
         raise CorruptRecordingError(f"{path} has data after its last complete record")
     record_decoder: msgspec.json.Decoder[Record] = msgspec.json.Decoder(
-        ConnectionOpened | MessageReceived | ConnectionClosed
+        ConnectionOpened | MessageReceived | ConnectionClosed | InstrumentResolved
     )
     return RecordingFileContents(
         records=tuple(record_decoder.decode(line) for line in complete_lines.splitlines()),

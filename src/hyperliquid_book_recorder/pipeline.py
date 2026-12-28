@@ -27,8 +27,8 @@ from hyperliquid_book_recorder.order_book import (
 from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionOpened,
+    FeedRecord,
     MessageReceived,
-    Record,
 )
 from hyperliquid_book_recorder.settings import VerificationSettings
 from hyperliquid_book_recorder.statistics import (
@@ -106,7 +106,7 @@ class BookPipeline:
             if tracked_coin.book is not None
         }
 
-    def process(self, record: Record) -> tuple[PipelineEvent, ...]:
+    def process(self, record: FeedRecord) -> tuple[PipelineEvent, ...]:
         match record:
             case ConnectionOpened():
                 self._statistics.connection_opened()
@@ -222,7 +222,7 @@ class TimedPipeline:
     def books(self) -> Mapping[Coin, OrderBook]:
         return self._pipeline.books
 
-    def process(self, record: Record) -> tuple[PipelineEvent, ...]:
+    def process(self, record: FeedRecord) -> tuple[PipelineEvent, ...]:
         started_at_ns = self._clock.monotonic_ns()
         events = self._pipeline.process(record)
         self._processing_times.add(self._clock.monotonic_ns() - started_at_ns)

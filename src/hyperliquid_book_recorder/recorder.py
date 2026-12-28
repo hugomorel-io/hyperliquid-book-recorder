@@ -4,7 +4,7 @@ import itertools
 import logging
 import random
 from collections import deque
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import Protocol
@@ -17,6 +17,7 @@ from hyperliquid_book_recorder.connection import (
     open_subscribed_connection,
     subscriptions_for,
 )
+from hyperliquid_book_recorder.instruments import ResolvedInstrument
 from hyperliquid_book_recorder.messages import Coin, Subscription
 from hyperliquid_book_recorder.order_book import OrderBook
 from hyperliquid_book_recorder.pipeline import (
@@ -32,8 +33,9 @@ from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionId,
     ConnectionOpened,
+    FeedRecord,
     MessageReceived,
-    Record,
+    instrument_records,
 )
 from hyperliquid_book_recorder.resilience import reconnect_on_connection_loss
 from hyperliquid_book_recorder.settings import RecorderSettings, Settings
@@ -62,7 +64,7 @@ class Recording(Protocol):
 type OpenConnection = Callable[[], AbstractAsyncContextManager[Connection]]
 type RunConnection = Callable[[], Awaitable[None]]
 type Reconnect = Callable[[RunConnection], RunConnection]
-type RecordAndProcess = Callable[[Record], tuple[PipelineEvent, ...]]
+type RecordAndProcess = Callable[[FeedRecord], tuple[PipelineEvent, ...]]
 
 
 class PendingRecordsOverflowError(RuntimeError):
@@ -72,9 +74,9 @@ class PendingRecordsOverflowError(RuntimeError):
 class PendingRecords:
     def __init__(self, maximum_pending_records: int) -> None:
         self._maximum_pending_records = maximum_pending_records
-        self._records: deque[Record] = deque()
+        self._records: deque[FeedRecord] = deque()
 
-    def add(self, record: Record) -> None:
+    def add(self, record: FeedRecord) -> None:
         if len(self._records) >= self._maximum_pending_records:
             raise PendingRecordsOverflowError(
                 f"{self._maximum_pending_records} records are waiting to be written: "
@@ -82,7 +84,7 @@ class PendingRecords:
             )
         self._records.append(record)
 
-    def take_all(self) -> tuple[Record, ...]:
+    def take_all(self) -> tuple[FeedRecord, ...]:
         records = tuple(self._records)
         self._records.clear()
         return records
@@ -196,7 +198,7 @@ class Recorder:
             for event in self._record_and_process(record):
                 await self._react_to(event, connection)
 
-    def _record_and_process(self, record: Record) -> tuple[PipelineEvent, ...]:
+    def _record_and_process(self, record: FeedRecord) -> tuple[PipelineEvent, ...]:
         self._pending_records.add(record)
         return self._pipeline.process(record)
 
@@ -213,19 +215,20 @@ class Recorder:
                 await connection.resubscribe(l2_subscription_for(event.coin))
 
 
-def build_recorder(settings: Settings, exchange_coins: Iterable[Coin]) -> Recorder:
+def build_recorder(settings: Settings, instruments: Sequence[ResolvedInstrument]) -> Recorder:
     clock = SystemClock()
+    file_header = instrument_records(instruments, clock.wall_time_ns())
     return Recorder(
         settings=settings.recorder,
         open_connection=functools.partial(
             open_subscribed_connection,
             settings.connection,
-            subscriptions_for(exchange_coins),
+            subscriptions_for(resolved.exchange_coin for resolved in instruments),
         ),
         reconnect=reconnect_on_connection_loss(
             settings.reconnect, clock, asyncio.sleep, random.random
         ),
-        writer=RecordingWriter(settings.storage),
+        writer=RecordingWriter(settings.storage, file_header),
         clock=clock,
         pipeline=build_timed_pipeline(settings.verification, clock),
     )

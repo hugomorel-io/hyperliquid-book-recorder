@@ -12,7 +12,7 @@ from fakes import ScriptedMonotonicClock
 from hyperliquid_book_recorder.clock import NANOSECONDS_PER_SECOND
 from hyperliquid_book_recorder.messages import Coin
 from hyperliquid_book_recorder.pipeline import ReferenceMismatch, build_timed_pipeline
-from hyperliquid_book_recorder.records import Record
+from hyperliquid_book_recorder.records import InstrumentResolved, Record
 from hyperliquid_book_recorder.replay import (
     NoRecordingFilesError,
     ReplayResult,
@@ -33,6 +33,10 @@ THIN_BOOK_WITH_A_CORRUPTED_DIFF = (
     *THIN_BOOK[THIN_BOOK_FIRST_DIFF + 1 :],
 )
 ONE_HOUR_SECONDS = 3600.0
+RECORDED_INSTRUMENTS = (
+    InstrumentResolved("PERP:BTC/USDC", "PERP:BTC/USDC", Coin("BTC"), FIRST_RECEIVE_TIME_NS),
+    InstrumentResolved("SPOT:BTC/USDC", "SPOT:UBTC/USDC", Coin("@142"), FIRST_RECEIVE_TIME_NS),
+)
 SECONDS_BETWEEN_CONNECTIONS = 10
 PROCESSING_TIME_OF_EVERY_RECORD_NS = 250
 RECORDS_PER_FLUSH = 4
@@ -52,10 +56,13 @@ def session(*connections: tuple[str, ...]) -> tuple[Record, ...]:
 
 
 def write_recording(
-    directory: Path, records: tuple[Record, ...], rotation_period_seconds: float = ONE_HOUR_SECONDS
+    directory: Path,
+    records: tuple[Record, ...],
+    rotation_period_seconds: float = ONE_HOUR_SECONDS,
+    file_header: tuple[Record, ...] = (),
 ) -> None:
     settings = StorageSettings(str(directory), rotation_period_seconds, compression_level=3)
-    with RecordingWriter(settings) as writer:
+    with RecordingWriter(settings, file_header) as writer:
         for flushed_together in itertools.batched(records, RECORDS_PER_FLUSH, strict=False):
             writer.write(flushed_together)
 
@@ -185,3 +192,48 @@ def test_report_lists_files_marks_a_cut_file_and_shows_each_invalidation(tmp_pat
     assert "book invalidations and exchange errors: 1" in report_lines
     assert any(line.startswith('  {"coin":"@255","check":{"outcome":') for line in report_lines)
     assert "  mismatches                                1" in report_lines
+
+
+def test_instruments_repeated_at_the_start_of_every_file_are_reported_once(tmp_path: Path) -> None:
+    write_recording(
+        tmp_path,
+        session(BTC, THIN_BOOK),
+        rotation_period_seconds=SECONDS_BETWEEN_CONNECTIONS,
+        file_header=RECORDED_INSTRUMENTS,
+    )
+
+    result = replay(tmp_path)
+
+    assert len(result.files) == 2
+    assert result.instruments == RECORDED_INSTRUMENTS
+
+
+def test_recorded_instruments_change_nothing_in_the_books_and_statistics(tmp_path: Path) -> None:
+    records = session(BTC, THIN_BOOK)
+    write_recording(tmp_path / "plain", records)
+    write_recording(tmp_path / "with_instruments", records, file_header=RECORDED_INSTRUMENTS)
+
+    plain_result = replay(tmp_path / "plain")
+    result_with_instruments = replay(tmp_path / "with_instruments")
+
+    assert result_with_instruments.counts == plain_result.counts
+    assert result_with_instruments.book_states_sha256 == plain_result.book_states_sha256
+    assert result_with_instruments.processing_time == plain_result.processing_time
+
+
+def test_report_names_each_instrument_with_its_exchange_identifier(tmp_path: Path) -> None:
+    write_recording(tmp_path, session(BTC), file_header=RECORDED_INSTRUMENTS)
+
+    report_lines = format_replay_result(replay(tmp_path)).splitlines()
+
+    assert report_lines[2:5] == [
+        "instruments",
+        "  PERP:BTC/USDC: PERP:BTC/USDC on the exchange, coin BTC",
+        "  SPOT:BTC/USDC: SPOT:UBTC/USDC on the exchange, coin @142",
+    ]
+
+
+def test_report_says_so_when_a_recording_names_no_instrument(tmp_path: Path) -> None:
+    write_recording(tmp_path, session(BTC))
+
+    assert "instruments: none recorded" in format_replay_result(replay(tmp_path)).splitlines()

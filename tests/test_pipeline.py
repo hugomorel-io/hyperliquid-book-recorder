@@ -23,8 +23,8 @@ from hyperliquid_book_recorder.pipeline import (
 from hyperliquid_book_recorder.records import (
     ConnectionId,
     ConnectionOpened,
+    FeedRecord,
     MessageReceived,
-    Record,
 )
 from hyperliquid_book_recorder.settings import VerificationSettings
 from hyperliquid_book_recorder.statistics import (
@@ -53,15 +53,17 @@ def new_pipeline(book_history_size: int = 64) -> BookPipeline:
     )
 
 
-def one_connection(raw_messages: tuple[str, ...], connection_id: int = 1) -> tuple[Record, ...]:
+def one_connection(raw_messages: tuple[str, ...], connection_id: int = 1) -> tuple[FeedRecord, ...]:
     return connection_records(raw_messages, connection_id=connection_id)
 
 
-def process_all(pipeline: BookPipeline, records: tuple[Record, ...]) -> tuple[PipelineEvent, ...]:
+def process_all(
+    pipeline: BookPipeline, records: tuple[FeedRecord, ...]
+) -> tuple[PipelineEvent, ...]:
     return tuple(event for record in records for event in pipeline.process(record))
 
 
-def counts_after(records: tuple[Record, ...]) -> FeedCounts:
+def counts_after(records: tuple[FeedRecord, ...]) -> FeedCounts:
     pipeline = new_pipeline()
     process_all(pipeline, records)
     return pipeline.counts()

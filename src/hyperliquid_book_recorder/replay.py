@@ -8,6 +8,7 @@ import msgspec
 from hyperliquid_book_recorder.messages import Coin
 from hyperliquid_book_recorder.order_book import OrderBook
 from hyperliquid_book_recorder.pipeline import PipelineEvent, TimedPipeline
+from hyperliquid_book_recorder.records import InstrumentResolved
 from hyperliquid_book_recorder.statistics import DurationSummary, FeedCounts, format_report
 from hyperliquid_book_recorder.storage import read_recording_file, recording_file_paths
 
@@ -26,6 +27,7 @@ class ReplayedFile:
 @dataclass(frozen=True, slots=True)
 class ReplayResult:
     files: tuple[ReplayedFile, ...]
+    instruments: tuple[InstrumentResolved, ...]
     events: tuple[PipelineEvent, ...]
     book_state_count: int
     book_states_sha256: str
@@ -59,16 +61,22 @@ def replay_recording(directory: Path, pipeline: TimedPipeline) -> ReplayResult:
     if not paths:
         raise NoRecordingFilesError(f"no recording files in {directory}")
     files: list[ReplayedFile] = []
+    instruments: list[InstrumentResolved] = []
     events: list[PipelineEvent] = []
     digest = _BookStatesDigest()
     for path in paths:
         contents = read_recording_file(path)
         files.append(ReplayedFile(path.name, len(contents.records), contents.ended_cleanly))
         for record in contents.records:
+            if isinstance(record, InstrumentResolved):
+                instruments.append(record)
+                continue
             events.extend(pipeline.process(record))
             digest.add_new_states(pipeline.books)
     return ReplayResult(
         files=tuple(files),
+        # Every file of a run repeats its instruments: each one is reported once.
+        instruments=tuple(dict.fromkeys(instruments)),
         events=tuple(events),
         book_state_count=digest.book_state_count,
         book_states_sha256=digest.hexdigest(),
@@ -83,6 +91,7 @@ def format_replay_result(result: ReplayResult) -> str:
     lines = [
         "recording files",
         *(_file_line(replayed_file) for replayed_file in result.files),
+        *_instrument_lines(result.instruments),
         f"book states maintained: {result.book_state_count}",
         f"sha256 of every book state in order: {result.book_states_sha256}",
         f"book invalidations and exchange errors: {len(result.events)}",
@@ -95,3 +104,16 @@ def format_replay_result(result: ReplayResult) -> str:
 def _file_line(replayed_file: ReplayedFile) -> str:
     ending = "" if replayed_file.ended_cleanly else ", cut short before a clean close"
     return f"  {replayed_file.name}: {replayed_file.record_count} records{ending}"
+
+
+def _instrument_lines(instruments: tuple[InstrumentResolved, ...]) -> list[str]:
+    if not instruments:
+        return ["instruments: none recorded"]
+    return [
+        "instruments",
+        *(
+            f"  {resolved.instrument}: {resolved.exchange_instrument} on the exchange, "
+            f"coin {resolved.exchange_coin}"
+            for resolved in instruments
+        ),
+    ]

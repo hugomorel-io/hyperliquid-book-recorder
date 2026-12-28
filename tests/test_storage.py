@@ -6,10 +6,12 @@ import pytest
 from captured_messages import load_raw_messages, message_records
 
 from hyperliquid_book_recorder.clock import NANOSECONDS_PER_SECOND, WallTimeNanoseconds
+from hyperliquid_book_recorder.messages import Coin
 from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionId,
     ConnectionOpened,
+    InstrumentResolved,
     MessageReceived,
     Record,
 )
@@ -25,6 +27,12 @@ FIRST_RECORD_TIME_NS = WallTimeNanoseconds(1_798_390_631_340_979_000)
 FIRST_RECORD_FILE_NAME = "recording-20261227T165711Z.jsonl.zst"
 ROTATION_PERIOD_SECONDS = 60.0
 CONNECTION_ID = ConnectionId(1)
+SPOT_BITCOIN_RESOLVED = InstrumentResolved(
+    instrument="SPOT:BTC/USDC",
+    exchange_instrument="SPOT:UBTC/USDC",
+    exchange_coin=Coin("@142"),
+    resolved_at_ns=FIRST_RECORD_TIME_NS,
+)
 
 
 def storage_settings(directory: Path) -> StorageSettings:
@@ -102,6 +110,29 @@ def test_new_file_starts_once_the_rotation_period_has_elapsed(tmp_path: Path) ->
     assert first_file.ended_cleanly
     assert second_file.ended_cleanly
     assert third_file.ended_cleanly
+
+
+def test_file_header_opens_every_file_including_those_started_by_a_rotation(
+    tmp_path: Path,
+) -> None:
+    first_message, message_after_rotation = (
+        MessageReceived(CONNECTION_ID, seconds_after_first_record(seconds), "{}")
+        for seconds in (0, 60)
+    )
+
+    with RecordingWriter(storage_settings(tmp_path), [SPOT_BITCOIN_RESOLVED]) as writer:
+        writer.write([first_message, message_after_rotation])
+
+    first_file, second_file = (read_recording_file(path) for path in recording_file_paths(tmp_path))
+    assert first_file.records == (SPOT_BITCOIN_RESOLVED, first_message)
+    assert second_file.records == (SPOT_BITCOIN_RESOLVED, message_after_rotation)
+
+
+def test_no_file_is_created_for_a_header_alone(tmp_path: Path) -> None:
+    with RecordingWriter(storage_settings(tmp_path), [SPOT_BITCOIN_RESOLVED]):
+        pass
+
+    assert recording_file_paths(tmp_path) == ()
 
 
 def test_flushed_records_are_readable_before_the_file_is_closed(tmp_path: Path) -> None:

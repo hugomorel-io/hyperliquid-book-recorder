@@ -4,11 +4,13 @@ from pathlib import Path
 from captured_messages import load_raw_messages
 from websockets.asyncio.server import ServerConnection, serve
 
+from hyperliquid_book_recorder.instruments import ResolvedInstrument, parse_instrument
 from hyperliquid_book_recorder.messages import Coin
 from hyperliquid_book_recorder.recorder import build_recorder, record_until_stopped
 from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionOpened,
+    InstrumentResolved,
     MessageReceived,
     Record,
 )
@@ -30,6 +32,9 @@ from hyperliquid_book_recorder.storage import read_recording_file, recording_fil
 FLUSH_INTERVAL_SECONDS = 0.01
 MAXIMUM_FLUSH_INTERVALS_TO_WAIT = 500
 BTC_MESSAGES = load_raw_messages("btc_first_messages.jsonl")
+BTC_PERPETUAL = ResolvedInstrument(
+    parse_instrument("PERP:BTC/USDC"), parse_instrument("PERP:BTC/USDC"), Coin("BTC")
+)
 THIN_BOOK_MESSAGES = load_raw_messages("thin_book.jsonl")
 
 
@@ -98,7 +103,7 @@ async def record_both_connections(exchange: LocalExchange, directory: Path) -> N
         stop_requested = asyncio.Event()
         recording = asyncio.create_task(
             record_until_stopped(
-                build_recorder(settings_for(port, directory), [Coin("BTC")]), stop_requested
+                build_recorder(settings_for(port, directory), [BTC_PERPETUAL]), stop_requested
             )
         )
         for _ in range(MAXIMUM_FLUSH_INTERVALS_TO_WAIT):
@@ -125,7 +130,7 @@ def test_recorder_survives_a_dropped_connection_and_records_both_connections(
     assert [
         (type(record), record.connection_id)
         for record in records
-        if not isinstance(record, MessageReceived)
+        if isinstance(record, ConnectionOpened | ConnectionClosed)
     ] == [
         (ConnectionOpened, 1),
         (ConnectionClosed, 1),
@@ -154,3 +159,16 @@ def test_receive_times_never_go_backwards(tmp_path: Path) -> None:
         if isinstance(record, MessageReceived)
     ]
     assert receive_times_ns == sorted(receive_times_ns)
+
+
+def test_recording_starts_with_the_instruments_it_holds(tmp_path: Path) -> None:
+    asyncio.run(record_both_connections(LocalExchange(), tmp_path))
+
+    first_record = records_on_disk(tmp_path)[0]
+
+    assert isinstance(first_record, InstrumentResolved)
+    assert (
+        first_record.instrument,
+        first_record.exchange_instrument,
+        first_record.exchange_coin,
+    ) == ("PERP:BTC/USDC", "PERP:BTC/USDC", "BTC")

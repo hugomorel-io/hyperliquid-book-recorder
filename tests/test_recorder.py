@@ -23,6 +23,7 @@ from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionId,
     ConnectionOpened,
+    InstrumentResolved,
     MessageReceived,
     Record,
 )
@@ -203,7 +204,11 @@ def test_lost_connection_is_closed_in_the_recording_and_a_new_one_opened(tmp_pat
     asyncio.run(scenario())
 
     records = only_recording(tmp_path).records
-    assert [(type(record), record.connection_id) for record in records] == [
+    assert [
+        (type(record), record.connection_id)
+        for record in records
+        if not isinstance(record, InstrumentResolved)
+    ] == [
         (ConnectionOpened, 1),
         (MessageReceived, 1),
         (MessageReceived, 1),
@@ -228,7 +233,11 @@ def test_failed_connection_attempt_is_retried_without_recording_a_connection(
     asyncio.run(scenario())
 
     records = only_recording(tmp_path).records
-    assert [(type(record), record.connection_id) for record in records] == [
+    assert [
+        (type(record), record.connection_id)
+        for record in records
+        if not isinstance(record, InstrumentResolved)
+    ] == [
         (ConnectionOpened, 1),
         (MessageReceived, 1),
         (ConnectionClosed, 1),

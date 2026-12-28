@@ -100,7 +100,7 @@ def _resolved_instruments(settings: Settings) -> tuple[ResolvedInstrument, ...]:
 def _recording(
     settings: Settings, instruments: Sequence[ResolvedInstrument], *, show_books: bool
 ) -> Recording:
-    recorder = build_recorder(settings, [resolved.exchange_coin for resolved in instruments])
+    recorder = build_recorder(settings, instruments)
     if not show_books:
         return recorder
     return RecordingWithBookDisplay(recorder, instruments, settings.display, sys.stdout)

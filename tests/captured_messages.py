@@ -7,8 +7,8 @@ from hyperliquid_book_recorder.records import (
     ConnectionClosed,
     ConnectionId,
     ConnectionOpened,
+    FeedRecord,
     MessageReceived,
-    Record,
 )
 
 FIXTURES_DIRECTORY = Path(__file__).parent / "fixtures"
@@ -45,7 +45,7 @@ def connection_records(
     *,
     connection_id: int = 1,
     opened_at_ns: int = FIRST_RECEIVE_TIME_NS,
-) -> tuple[Record, ...]:
+) -> tuple[FeedRecord, ...]:
     messages = message_records(
         raw_messages, connection_id=connection_id, first_received_at_ns=opened_at_ns + 1
     )
