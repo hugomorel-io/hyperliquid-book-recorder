@@ -8,7 +8,7 @@ It only reads public data: no wallet, no API key, no orders.
 
 ## What it does
 
-For each configured coin (BTC and ETH by default) it:
+For each configured instrument (the BTC and ETH perpetuals by default) it:
 
 - writes every WebSocket message to disk exactly as received, with a local receive time;
 - builds the order book from the first snapshot and applies each update to it;
@@ -49,7 +49,12 @@ Replay a recording offline and print the same report as the live run:
 uv run hyperliquid-book-recorder replay --settings config/default.toml
 ```
 
-Coins, timeouts, file rotation and display depth are set in `config/default.toml`.
+Instruments, timeouts, file rotation and display depth are set in `config/default.toml`.
+
+An instrument is written `KIND:BASE/QUOTE`, for example `PERP:BTC/USDC`, and is listed
+with the identifier the exchange uses for it. On Hyperliquid, `BTC` alone is the
+perpetual. Spot bitcoin is a different book, `SPOT:UBTC/USDC`, which the exchange
+identifies as `@142`.
 
 Run every check (format, lint, types, tests):
 
