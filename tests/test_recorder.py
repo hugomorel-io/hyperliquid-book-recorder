@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,6 +11,7 @@ from fakes import FAKE_CLOCK_START_NS, FAKE_CLOCK_TICK_NS, FakeClock, RecordedSl
 
 from hyperliquid_book_recorder.clock import WallTimeNanoseconds
 from hyperliquid_book_recorder.messages import Coin, L2Subscription, Subscription
+from hyperliquid_book_recorder.order_book import OrderBook
 from hyperliquid_book_recorder.pipeline import build_timed_pipeline
 from hyperliquid_book_recorder.recorder import (
     Connection,
@@ -36,6 +37,7 @@ from hyperliquid_book_recorder.settings import (
     StorageSettings,
     VerificationSettings,
 )
+from hyperliquid_book_recorder.statistics import FeedCounts
 from hyperliquid_book_recorder.storage import (
     RecordingFileContents,
     RecordingWriter,
@@ -445,3 +447,21 @@ def test_replaying_what_the_recorder_wrote_reproduces_the_report_of_the_live_run
     assert replay_pipeline.report() == live_report
     assert replay_result.counts.reconnects == 1
     assert replay_result.counts.mismatches == 1
+
+
+def test_maintained_books_and_counts_can_be_read_while_recording(tmp_path: Path) -> None:
+    async def scenario() -> tuple[Mapping[Coin, OrderBook], FeedCounts]:
+        exchange = ScriptedExchange([list(THIN_BOOK_MESSAGES)])
+        recorder = recorder_for(exchange, tmp_path)
+        recording = asyncio.create_task(recorder.run())
+        await exchange.script_finished.wait()
+        books, counts = recorder.books, recorder.counts()
+        recording.cancel()
+        await asyncio.wait({recording})
+        return books, counts
+
+    books, counts = asyncio.run(scenario())
+
+    assert list(books) == [Coin("@255")]
+    assert books[Coin("@255")].exchange_time_ms == 1798391026092
+    assert counts.matches == 7

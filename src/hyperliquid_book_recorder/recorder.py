@@ -4,7 +4,7 @@ import itertools
 import logging
 import random
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import Protocol
@@ -17,7 +17,8 @@ from hyperliquid_book_recorder.connection import (
     open_subscribed_connection,
     subscriptions_for,
 )
-from hyperliquid_book_recorder.messages import Subscription
+from hyperliquid_book_recorder.messages import Coin, Subscription
+from hyperliquid_book_recorder.order_book import OrderBook
 from hyperliquid_book_recorder.pipeline import (
     ExchangeErrorReceived,
     InconsistentDiff,
@@ -36,7 +37,7 @@ from hyperliquid_book_recorder.records import (
 )
 from hyperliquid_book_recorder.resilience import reconnect_on_connection_loss
 from hyperliquid_book_recorder.settings import RecorderSettings, Settings
-from hyperliquid_book_recorder.statistics import format_status
+from hyperliquid_book_recorder.statistics import FeedCounts, format_status
 from hyperliquid_book_recorder.storage import RecordingWriter
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,12 @@ class Connection(Protocol):
     async def receive(self) -> str: ...
 
     async def resubscribe(self, subscription: Subscription) -> None: ...
+
+
+class Recording(Protocol):
+    async def run(self) -> None: ...
+
+    def report(self) -> str: ...
 
 
 type OpenConnection = Callable[[], AbstractAsyncContextManager[Connection]]
@@ -151,6 +158,13 @@ class Recorder:
     def report(self) -> str:
         return self._pipeline.report()
 
+    @property
+    def books(self) -> Mapping[Coin, OrderBook]:
+        return self._pipeline.books
+
+    def counts(self) -> FeedCounts:
+        return self._pipeline.counts()
+
     async def _flush_periodically(self) -> None:
         while True:
             await asyncio.sleep(self._settings.flush_interval_seconds)
@@ -217,16 +231,16 @@ def build_recorder(settings: Settings) -> Recorder:
     )
 
 
-async def record_until_stopped(recorder: Recorder, stop_requested: asyncio.Event) -> None:
-    recording = asyncio.create_task(recorder.run())
+async def record_until_stopped(recording: Recording, stop_requested: asyncio.Event) -> None:
+    recording_task = asyncio.create_task(recording.run())
     stop_request = asyncio.create_task(stop_requested.wait())
-    await asyncio.wait({recording, stop_request}, return_when=asyncio.FIRST_COMPLETED)
+    await asyncio.wait({recording_task, stop_request}, return_when=asyncio.FIRST_COMPLETED)
     stop_request.cancel()
     logger.info("stopping: writing pending records and closing the recording")
     # Cancelling lets every context manager inside the recording flush and close before the
     # task ends, so a requested stop finishes without an exception to catch.
-    recording.cancel()
-    await asyncio.wait({recording})
-    logger.info("statistics of this run\n%s", recorder.report())
-    if not recording.cancelled():
-        recording.result()
+    recording_task.cancel()
+    await asyncio.wait({recording_task})
+    logger.info("statistics of this run\n%s", recording.report())
+    if not recording_task.cancelled():
+        recording_task.result()
