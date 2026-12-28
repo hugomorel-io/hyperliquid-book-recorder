@@ -54,9 +54,11 @@ Instruments, timeouts, file rotation and display depth are set in `config/defaul
 An instrument is written `KIND:BASE/QUOTE` with `KIND` either `PERP` or `SPOT`, for
 example `PERP:BTC/USDC`. At startup the recorder reads the exchange's public metadata and
 looks each instrument up there to get the identifier it subscribes with; an instrument
-the exchange does not list stops it with an error. On Hyperliquid the perpetual is
-identified as `BTC`. Spot bitcoin is a different book, `SPOT:UBTC/USDC`, identified as
-`@142`; there is no spot asset called BTC.
+the exchange does not list stops it with an error.
+
+The exchange has no spot asset called BTC: spot bitcoin is listed as `UBTC/USDC`. The
+`[[instrument_map]]` entries of the settings translate an internal name such as
+`SPOT:BTC/USDC` into the exchange's name before the lookup.
 
 Run every check (format, lint, types, tests):
 
