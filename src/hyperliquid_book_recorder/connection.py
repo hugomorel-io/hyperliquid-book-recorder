@@ -15,7 +15,7 @@ from hyperliquid_book_recorder.messages import (
     SubscriptionRequest,
     TradesSubscription,
 )
-from hyperliquid_book_recorder.settings import ConnectionSettings, SubscriptionSettings
+from hyperliquid_book_recorder.settings import ConnectionSettings
 
 
 class UnexpectedBinaryFrameError(ValueError):
@@ -73,12 +73,10 @@ def l2_subscription_for(coin: Coin) -> L2Subscription:
     return L2Subscription(coin)
 
 
-def subscriptions_for(settings: SubscriptionSettings) -> tuple[Subscription, ...]:
+def subscriptions_for(exchange_coins: Iterable[Coin]) -> tuple[Subscription, ...]:
     return tuple(
         subscription
-        for coin in (
-            instrument_settings.exchange_coin for instrument_settings in settings.instruments
-        )
+        for coin in exchange_coins
         for subscription in (
             l2_subscription_for(coin),
             L2BookSubscription(coin),

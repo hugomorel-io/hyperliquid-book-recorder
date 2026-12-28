@@ -5,9 +5,11 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol, TextIO
 
+from hyperliquid_book_recorder.exchange_metadata import ResolvedInstrument
+from hyperliquid_book_recorder.instruments import Instrument
 from hyperliquid_book_recorder.messages import Coin, ExchangeTimeMilliseconds
 from hyperliquid_book_recorder.order_book import Level, OrderBook
-from hyperliquid_book_recorder.settings import DisplaySettings, InstrumentSettings
+from hyperliquid_book_recorder.settings import DisplaySettings
 from hyperliquid_book_recorder.statistics import FeedCounts, format_status
 
 MILLISECONDS_PER_SECOND = 1_000
@@ -34,15 +36,15 @@ class ObservableRecording(Protocol):
 
 
 def format_books(
-    instruments: Sequence[InstrumentSettings],
+    instruments: Sequence[ResolvedInstrument],
     books: Mapping[Coin, OrderBook],
     counts: FeedCounts,
     settings: DisplaySettings,
 ) -> str:
     lines: list[str] = []
-    for instrument_settings in instruments:
-        book = books.get(instrument_settings.exchange_coin)
-        lines.extend(_instrument_lines(instrument_settings.instrument, book, settings))
+    for resolved in instruments:
+        book = books.get(resolved.exchange_coin)
+        lines.extend(_instrument_lines(resolved.instrument, book, settings))
         lines.append("")
     lines.append(format_status(counts))
     return "\n".join(lines)
@@ -61,7 +63,7 @@ def terminal_frame(text: str) -> str:
 
 
 def _instrument_lines(
-    instrument: str, book: OrderBook | None, settings: DisplaySettings
+    instrument: Instrument, book: OrderBook | None, settings: DisplaySettings
 ) -> list[str]:
     if book is None:
         return [f"{instrument}  waiting for a snapshot"]
@@ -69,7 +71,7 @@ def _instrument_lines(
     return [_title(instrument, book), *(_aligned(row, settings.column_width) for row in rows)]
 
 
-def _title(instrument: str, book: OrderBook) -> str:
+def _title(instrument: Instrument, book: OrderBook) -> str:
     exchange_time = _exchange_time(book.exchange_time_ms).isoformat(
         sep=" ", timespec="milliseconds"
     )
@@ -108,7 +110,7 @@ class RecordingWithBookDisplay:
     def __init__(
         self,
         recording: ObservableRecording,
-        instruments: Sequence[InstrumentSettings],
+        instruments: Sequence[ResolvedInstrument],
         settings: DisplaySettings,
         terminal: TextIO,
     ) -> None:

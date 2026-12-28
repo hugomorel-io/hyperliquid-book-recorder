@@ -4,7 +4,7 @@ import itertools
 import logging
 import random
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import Protocol
@@ -213,14 +213,14 @@ class Recorder:
                 await connection.resubscribe(l2_subscription_for(event.coin))
 
 
-def build_recorder(settings: Settings) -> Recorder:
+def build_recorder(settings: Settings, exchange_coins: Iterable[Coin]) -> Recorder:
     clock = SystemClock()
     return Recorder(
         settings=settings.recorder,
         open_connection=functools.partial(
             open_subscribed_connection,
             settings.connection,
-            subscriptions_for(settings.subscriptions),
+            subscriptions_for(exchange_coins),
         ),
         reconnect=reconnect_on_connection_loss(
             settings.reconnect, clock, asyncio.sleep, random.random

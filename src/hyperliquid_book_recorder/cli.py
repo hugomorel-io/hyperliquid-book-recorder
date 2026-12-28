@@ -3,11 +3,14 @@ import asyncio
 import logging
 import signal
 import sys
+from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
 
 from hyperliquid_book_recorder.book_display import RecordingWithBookDisplay
 from hyperliquid_book_recorder.clock import SystemClock
+from hyperliquid_book_recorder.exchange_metadata import ResolvedInstrument, resolve_instruments
+from hyperliquid_book_recorder.metadata_client import fetch_exchange_metadata, post_json_over_http
 from hyperliquid_book_recorder.pipeline import build_timed_pipeline
 from hyperliquid_book_recorder.recorder import Recording, build_recorder, record_until_stopped
 from hyperliquid_book_recorder.replay import format_replay_result, replay_recording
@@ -37,13 +40,8 @@ def main() -> None:
     logging.basicConfig(level=settings.logging.level.value, format=LOG_FORMAT)
     match arguments.command:
         case Command.RECORD:
-            for instrument_settings in settings.subscriptions.instruments:
-                logger.info(
-                    "recording %s, exchange coin %s",
-                    instrument_settings.instrument,
-                    instrument_settings.exchange_coin,
-                )
-            recording = _recording(settings, show_books=arguments.show_books)
+            instruments = _resolved_instruments(settings)
+            recording = _recording(settings, instruments, show_books=arguments.show_books)
             asyncio.run(_record_until_interrupted(recording))
         case Command.REPLAY:
             recording_directory = arguments.recording_directory or Path(settings.storage.directory)
@@ -84,13 +82,21 @@ def _replay(settings: Settings, recording_directory: Path) -> str:
     return format_replay_result(replay_recording(recording_directory, pipeline))
 
 
-def _recording(settings: Settings, *, show_books: bool) -> Recording:
-    recorder = build_recorder(settings)
+def _resolved_instruments(settings: Settings) -> tuple[ResolvedInstrument, ...]:
+    metadata = fetch_exchange_metadata(settings.metadata, post_json_over_http)
+    instruments = resolve_instruments(settings.subscriptions.instruments, metadata)
+    for resolved in instruments:
+        logger.info("recording %s, exchange coin %s", resolved.instrument, resolved.exchange_coin)
+    return instruments
+
+
+def _recording(
+    settings: Settings, instruments: Sequence[ResolvedInstrument], *, show_books: bool
+) -> Recording:
+    recorder = build_recorder(settings, [resolved.exchange_coin for resolved in instruments])
     if not show_books:
         return recorder
-    return RecordingWithBookDisplay(
-        recorder, settings.subscriptions.instruments, settings.display, sys.stdout
-    )
+    return RecordingWithBookDisplay(recorder, instruments, settings.display, sys.stdout)
 
 
 async def _record_until_interrupted(recording: Recording) -> None:

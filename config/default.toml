@@ -7,17 +7,15 @@ close_timeout_seconds = 5.0
 heartbeat_interval_seconds = 20.0
 receive_timeout_seconds = 45.0
 
-# Each instrument is written KIND:BASE/QUOTE and listed with the identifier the exchange
-# uses for it. A perpetual is identified by its base asset. A spot pair is identified by
-# "@" and its index in the exchange's spot metadata: on 2026-12-28 spot bitcoin was
-# SPOT:UBTC/USDC with the identifier "@142". "BTC" alone is the perpetual, not spot.
-[[subscriptions.instruments]]
-instrument = "PERP:BTC/USDC"
-exchange_coin = "BTC"
+# Each instrument is written KIND:BASE/QUOTE with KIND either PERP or SPOT. At startup it
+# is looked up in the exchange's metadata, which gives the identifier to subscribe with.
+# Spot bitcoin is SPOT:UBTC/USDC; the exchange has no spot asset called BTC.
+[subscriptions]
+instruments = ["PERP:BTC/USDC", "PERP:ETH/USDC"]
 
-[[subscriptions.instruments]]
-instrument = "PERP:ETH/USDC"
-exchange_coin = "ETH"
+[metadata]
+info_url = "https://api.hyperliquid.xyz/info"
+request_timeout_seconds = 10.0
 
 [reconnect]
 initial_delay_seconds = 1.0

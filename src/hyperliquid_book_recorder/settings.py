@@ -4,12 +4,11 @@ from typing import Annotated
 
 import msgspec
 
-from hyperliquid_book_recorder.instruments import check_exchange_coin, parse_instrument
-from hyperliquid_book_recorder.messages import Coin
+from hyperliquid_book_recorder.instruments import parse_instrument
 
 type SecureWebSocketUrl = Annotated[str, msgspec.Meta(pattern=r"^wss://\S+$")]
+type SecureHttpUrl = Annotated[str, msgspec.Meta(pattern=r"^https://\S+$")]
 type NonEmptyText = Annotated[str, msgspec.Meta(min_length=1)]
-type NonEmptyCoin = Annotated[Coin, msgspec.Meta(min_length=1)]
 type PositiveSeconds = Annotated[float, msgspec.Meta(gt=0)]
 type PositiveCount = Annotated[int, msgspec.Meta(gt=0)]
 
@@ -33,26 +32,19 @@ class ConnectionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True
             raise ValueError("heartbeat_interval_seconds must be below receive_timeout_seconds")
 
 
-class InstrumentSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
-    instrument: NonEmptyText
-    exchange_coin: NonEmptyCoin
-
-    def __post_init__(self) -> None:
-        check_exchange_coin(parse_instrument(self.instrument), self.exchange_coin)
-
-
 class SubscriptionSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
-    instruments: Annotated[tuple[InstrumentSettings, ...], msgspec.Meta(min_length=1)]
+    instruments: Annotated[tuple[str, ...], msgspec.Meta(min_length=1)]
 
     def __post_init__(self) -> None:
-        names = [instrument_settings.instrument for instrument_settings in self.instruments]
-        exchange_coins = [
-            instrument_settings.exchange_coin for instrument_settings in self.instruments
-        ]
-        if len(set(names)) != len(names):
-            raise ValueError(f"instruments must be unique, got {names}")
-        if len(set(exchange_coins)) != len(exchange_coins):
-            raise ValueError(f"exchange coins must be unique, got {exchange_coins}")
+        for instrument in self.instruments:
+            parse_instrument(instrument)
+        if len(set(self.instruments)) != len(self.instruments):
+            raise ValueError(f"instruments must be unique, got {list(self.instruments)}")
+
+
+class MetadataSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    info_url: SecureHttpUrl
+    request_timeout_seconds: PositiveSeconds
 
 
 class ReconnectSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -98,6 +90,7 @@ class LoggingSettings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 class Settings(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     connection: ConnectionSettings
     subscriptions: SubscriptionSettings
+    metadata: MetadataSettings
     reconnect: ReconnectSettings
     verification: VerificationSettings
     storage: StorageSettings

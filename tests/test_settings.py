@@ -20,10 +20,8 @@ def test_shipped_default_settings_are_valid() -> None:
     settings = load_settings(DEFAULT_SETTINGS_PATH)
 
     assert settings.connection.websocket_url.startswith("wss://")
-    assert [
-        (instrument_settings.instrument, instrument_settings.exchange_coin)
-        for instrument_settings in settings.subscriptions.instruments
-    ] == [("PERP:BTC/USDC", "BTC"), ("PERP:ETH/USDC", "ETH")]
+    assert settings.subscriptions.instruments == ("PERP:BTC/USDC", "PERP:ETH/USDC")
+    assert settings.metadata.info_url.startswith("https://")
 
 
 def test_loaded_settings_cannot_be_modified() -> None:
@@ -58,11 +56,28 @@ def test_missing_setting_is_rejected(tmp_path: Path) -> None:
             'websocket_url = "ws://api.hyperliquid.xyz/ws"',
             "websocket_url",
         ),
-        ('instrument = "PERP:ETH/USDC"', 'instrument = "ETH"', "is not an instrument"),
-        ('instrument = "PERP:ETH/USDC"', 'instrument = "SPOT:ETH/USDC"', "spot pair"),
-        ('instrument = "PERP:ETH/USDC"', 'instrument = "PERP:ETH/USDT"', "quoted in USDC"),
-        ('exchange_coin = "ETH"', 'exchange_coin = "BTC"', "by its base asset"),
-        ('exchange_coin = "ETH"', 'exchange_coin = ""', "exchange_coin"),
+        ('instruments = ["PERP:BTC/USDC", "PERP:ETH/USDC"]', "instruments = []", "instruments"),
+        (
+            'instruments = ["PERP:BTC/USDC", "PERP:ETH/USDC"]',
+            'instruments = ["PERP:BTC/USDC", "PERP:BTC/USDC"]',
+            "instruments must be unique",
+        ),
+        (
+            'instruments = ["PERP:BTC/USDC", "PERP:ETH/USDC"]',
+            'instruments = ["BTC", "ETH"]',
+            "is not an instrument",
+        ),
+        (
+            'instruments = ["PERP:BTC/USDC", "PERP:ETH/USDC"]',
+            'instruments = ["FUTURE:BTC/USDC"]',
+            "is not an instrument",
+        ),
+        (
+            'info_url = "https://api.hyperliquid.xyz/info"',
+            'info_url = "http://api.hyperliquid.xyz/info"',
+            "info_url",
+        ),
+        ("request_timeout_seconds = 10.0", "request_timeout_seconds = 0.0", "request_timeout"),
         (
             "heartbeat_interval_seconds = 20.0",
             "heartbeat_interval_seconds = 45.0",
@@ -89,59 +104,4 @@ def test_invalid_setting_is_rejected(
     settings_path = default_settings_with(tmp_path, default_line, invalid_line)
 
     with pytest.raises(msgspec.ValidationError, match=expected_error):
-        load_settings(settings_path)
-
-
-def test_at_least_one_instrument_is_required(tmp_path: Path) -> None:
-    default_content = DEFAULT_SETTINGS_PATH.read_text()
-    first_instrument = default_content.index("[[subscriptions.instruments]]")
-    after_instruments = default_content.index("[reconnect]")
-    settings_path = tmp_path / "settings.toml"
-    settings_path.write_text(
-        default_content[:first_instrument]
-        + "[subscriptions]\ninstruments = []\n\n"
-        + default_content[after_instruments:]
-    )
-
-    with pytest.raises(msgspec.ValidationError, match="instruments"):
-        load_settings(settings_path)
-
-
-def test_spot_pair_is_accepted_with_its_index_on_the_exchange(tmp_path: Path) -> None:
-    settings_path = default_settings_with(
-        tmp_path,
-        'instrument = "PERP:ETH/USDC"\nexchange_coin = "ETH"',
-        'instrument = "SPOT:UBTC/USDC"\nexchange_coin = "@142"',
-    )
-
-    spot_bitcoin = load_settings(settings_path).subscriptions.instruments[1]
-
-    assert (spot_bitcoin.instrument, spot_bitcoin.exchange_coin) == ("SPOT:UBTC/USDC", "@142")
-
-
-def test_instrument_listed_twice_is_rejected(tmp_path: Path) -> None:
-    settings_path = default_settings_with(
-        tmp_path,
-        'instrument = "PERP:ETH/USDC"\nexchange_coin = "ETH"',
-        'instrument = "PERP:BTC/USDC"\nexchange_coin = "BTC"',
-    )
-
-    with pytest.raises(msgspec.ValidationError, match="instruments must be unique"):
-        load_settings(settings_path)
-
-
-def test_two_instruments_with_the_same_exchange_coin_are_rejected(tmp_path: Path) -> None:
-    default_content = DEFAULT_SETTINGS_PATH.read_text()
-    settings_path = tmp_path / "settings.toml"
-    settings_path.write_text(
-        default_content.replace(
-            'instrument = "PERP:BTC/USDC"\nexchange_coin = "BTC"',
-            'instrument = "SPOT:UBTC/USDC"\nexchange_coin = "@142"',
-        ).replace(
-            'instrument = "PERP:ETH/USDC"\nexchange_coin = "ETH"',
-            'instrument = "SPOT:UETH/USDC"\nexchange_coin = "@142"',
-        )
-    )
-
-    with pytest.raises(msgspec.ValidationError, match="exchange coins must be unique"):
         load_settings(settings_path)

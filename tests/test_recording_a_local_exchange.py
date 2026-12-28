@@ -15,9 +15,9 @@ from hyperliquid_book_recorder.records import (
 from hyperliquid_book_recorder.settings import (
     ConnectionSettings,
     DisplaySettings,
-    InstrumentSettings,
     LoggingSettings,
     LogLevel,
+    MetadataSettings,
     ReconnectSettings,
     RecorderSettings,
     Settings,
@@ -60,9 +60,8 @@ def settings_for(port: int, directory: Path) -> Settings:
             heartbeat_interval_seconds=0.05,
             receive_timeout_seconds=5.0,
         ),
-        subscriptions=SubscriptionSettings(
-            instruments=(InstrumentSettings("PERP:BTC/USDC", Coin("BTC")),)
-        ),
+        subscriptions=SubscriptionSettings(instruments=("PERP:BTC/USDC",)),
+        metadata=MetadataSettings("https://127.0.0.1/info", request_timeout_seconds=5.0),
         reconnect=ReconnectSettings(
             initial_delay_seconds=0.01,
             maximum_delay_seconds=0.02,
@@ -97,7 +96,9 @@ async def record_both_connections(exchange: LocalExchange, directory: Path) -> N
         port = server.sockets[0].getsockname()[1]
         stop_requested = asyncio.Event()
         recording = asyncio.create_task(
-            record_until_stopped(build_recorder(settings_for(port, directory)), stop_requested)
+            record_until_stopped(
+                build_recorder(settings_for(port, directory), [Coin("BTC")]), stop_requested
+            )
         )
         for _ in range(MAXIMUM_FLUSH_INTERVALS_TO_WAIT):
             received = [r for r in records_on_disk(directory) if isinstance(r, MessageReceived)]

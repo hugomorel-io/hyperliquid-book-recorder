@@ -5,6 +5,7 @@ from collections.abc import Mapping
 import pytest
 from book_builders import COIN, order_book
 from captured_messages import load_raw_messages, message_records
+from captured_metadata import CAPTURED_METADATA
 from fakes import FakeClock
 
 from hyperliquid_book_recorder.book_display import (
@@ -13,21 +14,23 @@ from hyperliquid_book_recorder.book_display import (
     format_books,
     terminal_frame,
 )
+from hyperliquid_book_recorder.exchange_metadata import ResolvedInstrument, resolve_instruments
+from hyperliquid_book_recorder.instruments import parse_instrument
 from hyperliquid_book_recorder.messages import Coin
 from hyperliquid_book_recorder.order_book import OrderBook
 from hyperliquid_book_recorder.pipeline import TimedPipeline, build_timed_pipeline
-from hyperliquid_book_recorder.settings import (
-    DisplaySettings,
-    InstrumentSettings,
-    VerificationSettings,
-)
+from hyperliquid_book_recorder.settings import DisplaySettings, VerificationSettings
 from hyperliquid_book_recorder.statistics import FeedCounts, FeedStatistics, format_status
 
-BTC_PERPETUAL = InstrumentSettings("PERP:BTC/USDC", Coin("BTC"))
-ETH_PERPETUAL = InstrumentSettings("PERP:ETH/USDC", Coin("ETH"))
-SPOT_PAIR_WITH_ONLY_ASKS = InstrumentSettings("SPOT:ZEC1/USDC", Coin("@867"))
-SPOT_PAIR_WITH_AN_EMPTY_BOOK = InstrumentSettings("SPOT:REX/USDC", Coin("@218"))
-TEST_INSTRUMENT = InstrumentSettings("PERP:TEST/USDC", COIN)
+(
+    BTC_PERPETUAL,
+    ETH_PERPETUAL,
+    SPOT_PAIR_WITH_ONLY_ASKS,
+    SPOT_PAIR_WITH_AN_EMPTY_BOOK,
+) = resolve_instruments(
+    ["PERP:BTC/USDC", "PERP:ETH/USDC", "SPOT:ZEC1/USDC", "SPOT:REX/USDC"], CAPTURED_METADATA
+)
+TEST_INSTRUMENT = ResolvedInstrument(parse_instrument("PERP:TEST/USDC"), COIN)
 DISPLAY_SETTINGS = DisplaySettings(
     refresh_interval_seconds=0.001, levels_per_side=5, column_width=14
 )
@@ -45,7 +48,7 @@ def pipeline_after(*fixture_names: str) -> TimedPipeline:
 
 def displayed_lines(
     pipeline: TimedPipeline,
-    *instruments: InstrumentSettings,
+    *instruments: ResolvedInstrument,
     settings: DisplaySettings = DISPLAY_SETTINGS,
 ) -> list[str]:
     return format_books(instruments, pipeline.books, pipeline.counts(), settings).splitlines()
