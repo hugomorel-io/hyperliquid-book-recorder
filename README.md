@@ -1,10 +1,57 @@
 # hyperliquid-book-recorder
 
-Records Hyperliquid's public market data, maintains an exact local order book from
-incremental updates, checks that book against independent reference snapshots, and
-replays recordings deterministically.
+Records Hyperliquid's public market data, maintains a local order book from the
+exchange's incremental updates, and checks that book against the full snapshots the
+exchange publishes separately. Recordings can be replayed offline with the same result.
 
-Work in progress. Run every check with:
+It only reads public data: no wallet, no API key, no orders.
+
+## What it does
+
+For each configured coin (BTC and ETH by default) it:
+
+- writes every WebSocket message to disk exactly as received, with a local receive time;
+- builds the order book from the first snapshot and applies each update to it;
+- compares the book with every reference snapshot of the same exchange timestamp;
+- discards the book and asks for a new snapshot after a mismatch or a disconnect;
+- reports message counts, reconnects, matches, mismatches and processing time.
+
+## Requirements
+
+- Python 3.14
+- [uv](https://docs.astral.sh/uv/)
+
+Runtime dependencies: `msgspec` and `websockets`. Development tools: `ruff`, `mypy`,
+`pytest` and `hypothesis`. `uv sync` installs all of them.
+
+## Usage
+
+```
+uv sync
+```
+
+Record until Ctrl+C. Files go to `recordings/`:
+
+```
+uv run hyperliquid-book-recorder record --settings config/default.toml
+```
+
+Record and show the live books in the terminal. Log lines go to a file so they do not
+overwrite the display:
+
+```
+uv run hyperliquid-book-recorder record --settings config/default.toml --show-books 2> recorder.log
+```
+
+Replay a recording offline and print the same report as the live run:
+
+```
+uv run hyperliquid-book-recorder replay --settings config/default.toml
+```
+
+Coins, timeouts, file rotation and display depth are set in `config/default.toml`.
+
+Run every check (format, lint, types, tests):
 
 ```
 make check
